@@ -96,6 +96,10 @@ jobs:
       - name: Review PR diff and post gate verdict
         env:
           GH_TOKEN: ${{ github.token }}
+          # Publish identity: jozu-ocr-reviewer (Dre, Dec 6 2026, jozu-ops#264).
+          OCR_APP_ID: ${{ secrets.OCR_APP_ID }}
+          OCR_APP_PEM: ${{ secrets.OCR_APP_PEM }}
+          OCR_APP_INSTALLATION_ID: 189061351
           GITHUB_REPOSITORY: ${{ github.repository }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
           BASE_SHA: ${{ steps.base.outputs.sha }}

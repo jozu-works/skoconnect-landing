@@ -134,7 +134,67 @@ def _retry_delay(exc, attempt):
     return RETRY_DELAYS[min(attempt, len(RETRY_DELAYS) - 1)]
 
 
+def _mint_ocr_verdict_token():
+    # Publish-identity swap (Dre direction Dec 6 2026, fleet rollout,
+    # jozu-ops#264): verdicts publish under jozu-ocr-reviewer[bot]. Returns a
+    # minted App installation token, None when the OCR identity is not
+    # configured (Actions-token fallback, same as before this change), or
+    # raises on a configured-but-failing mint (caller falls back with a
+    # loud warning — the gate's fail-closed verdict channel is unchanged).
+    import base64, tempfile
+    app_id = os.environ.get("OCR_APP_ID", "").strip()
+    pem = os.environ.get("OCR_APP_PEM", "")
+    install = os.environ.get("OCR_APP_INSTALLATION_ID", "").strip() or "189061351"
+    if not app_id or not pem:
+        return None
+    with tempfile.NamedTemporaryFile(mode="w", suffix=".pem") as kf:
+        kf.write(pem)
+        kf.flush()
+
+        def b64(value):
+            return base64.urlsafe_b64encode(value).rstrip(b"=").decode()
+
+        now = int(time.time())
+        hdr = b64(b'{"alg":"RS256","typ":"JWT"}')
+        pld = b64(json.dumps({"iss": app_id, "iat": now - 30, "exp": now + 540},
+                             separators=(",", ":")).encode())
+        sig = subprocess.run(["openssl", "dgst", "-sha256", "-sign", kf.name],
+                             input=f"{hdr}.{pld}".encode(), capture_output=True)
+        if sig.returncode != 0 or not sig.stdout:
+            raise RuntimeError("OCR App JWT signing failed")
+        jwt = f"{hdr}.{pld}.{b64(sig.stdout)}"
+    req = urllib.request.Request(
+        f"{API}/app/installations/{install}/access_tokens",
+        data=json.dumps({"permissions": {"pull_requests": "write"}}).encode(),
+        method="POST",
+        headers={"Authorization": f"Bearer {jwt}",
+                 "Accept": "application/vnd.github+json",
+                 "Content-Type": "application/json"})
+    with urllib.request.urlopen(req, timeout=30) as resp:
+        tok = json.load(resp).get("token")
+    if not tok:
+        raise RuntimeError("OCR App installation token missing")
+    return tok
+
+
 def comment(repo, pr, token, body):
+    # Publish under jozu-ocr-reviewer[bot] when configured; Actions token
+    # fallback is explicit (same behavior as before this change otherwise).
+    global VERDICT_IDENTITY
+    try:
+        ocr = _mint_ocr_verdict_token()
+        if ocr:
+            token = ocr
+            VERDICT_IDENTITY = "jozu-ocr-reviewer[bot]"
+        else:
+            VERDICT_IDENTITY = "github-actions[bot]"
+    except Exception as exc:
+        VERDICT_IDENTITY = "github-actions[bot]"
+        print(f"::warning::OCR verdict-identity mint failed ({exc}) — "
+              "publishing under the Actions token fallback", flush=True)
+    body = (body.rstrip("\n") + "\n\n"
+            f"_Verdict signed by {VERDICT_IDENTITY}_")
+
     req = urllib.request.Request(
         f"{API}/repos/{repo}/issues/{pr}/comments",
         data=json.dumps({"body": body}).encode(), method="POST",
