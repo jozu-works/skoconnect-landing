@@ -721,11 +721,11 @@ def run(base, head, repo, pr, token, ocr_engine="down", ocr_findings_json=None, 
                 # clean invariant can never drift from ocr_file_verdict.
                 ocr_verified_clean = clean and not ocr_findings
                 findings.extend(ocr_findings)
-                ocr_text = ("**Open Code Review (OCR — sole review authority; "
-                            "glm-5.3 via OpenCode Go relay) artifact ingested "
-                            "from this run** — " + summary)
+                ocr_text = ("**Codex CLI (sole review authority; gpt-6-luna, "
+                            "ChatGPT subscription auth, effort medium) "
+                            "artifact ingested from this run** — " + summary)
                 if ocr_verified_clean:
-                    ocr_note = ("Open Code Review (sole engine, no GitHub "
+                    ocr_note = ("Codex CLI (sole engine, no GitHub "
                                 "token) machine-verifiable clean verdict "
                                 "ingested from the run artifact. This script "
                                 "is the sole publisher of this verdict.")
@@ -743,7 +743,7 @@ def run(base, head, repo, pr, token, ocr_engine="down", ocr_findings_json=None, 
                 ocr_note = ("⚠️ OCR artifact ingestion failed — gate FAILs "
                             "closed (no fallback reviewer).")
     else:
-        ocr_note = ("⚠️ Open Code Review unavailable (engine-down) — gate "
+        ocr_note = ("⚠️ Codex review engine unavailable (engine-down) — gate "
                     "FAILs closed: the internal model chain that used to "
                     "absorb engine-down is disabled (founder directive "
                     "2026-12-07). Engine-down is never silent.")
@@ -828,8 +828,9 @@ def run(base, head, repo, pr, token, ocr_engine="down", ocr_findings_json=None, 
     # Engine-labeling standard (SkoConnect 47d1d492 era / Mobile d091534):
     # the verdict comment names WHICH engine produced the verdict — never
     # silent about primary OCR vs the disabled internal chain.
-    lines += ["> verdict engine audit: primary OCR engine (Open Code "
-              "Review, glm-5.3 via the OpenCode Go relay) produced this "
+    lines += ["> verdict engine audit: primary Codex engine (Codex CLI "
+              "0.174.0, model gpt-6-luna, effort medium, ChatGPT "
+              "subscription auth via CODEX_AUTH_JSON) produced this "
               "verdict; the internal model chain (qwen3.8-flash / "
               "gpt-6-luna) is DISABLED by founder directive 2026-12-07 "
               "(fabricated findings) — no fallback reviewer exists."]
@@ -838,7 +839,7 @@ def run(base, head, repo, pr, token, ocr_engine="down", ocr_findings_json=None, 
     if not ocr_verified_clean:
         lines += [f"Reviewer chain (internal fallback — DISABLED): {lane_summary()}"]
     if ocr_text is not None:
-        lines += ["", "### Open Code Review (sole review authority, tokenless)", "",
+        lines += ["", "### Codex (sole review authority, tokenless)", "",
                   ocr_text]
     for f in findings:
         lines += [f"- **{f['severity'].upper()}** `{f['path']}:{f.get('line', '?')}` — "
@@ -846,7 +847,7 @@ def run(base, head, repo, pr, token, ocr_engine="down", ocr_findings_json=None, 
     if not findings and ocr_text is None:
         lines += ["No findings."]
     elif ocr_verified_clean:
-        lines += ["OCR verdict is machine-verifiable clean (status complete, "
+        lines += ["Codex verdict is machine-verifiable clean (status complete, "
                   "zero comments, every comment classifiable); the gate passes "
                   "with no other reviewer."]
     if SKIPPED_BINARY:
@@ -855,7 +856,7 @@ def run(base, head, repo, pr, token, ocr_engine="down", ocr_findings_json=None, 
     if errors:
         lines += ["", "**Review incomplete — fail closed:**"] + [f"- {e}" for e in errors]
     if verdict == "FAIL":
-        lines += ["", "**Not mergeable:** HIGH/CRITICAL finding or incomplete/absent OCR review (no fallback reviewer — founder directive 2026-12-07)."]
+        lines += ["", "**Not mergeable:** HIGH/CRITICAL finding or incomplete/absent Codex review (no fallback reviewer — founder directive 2026-12-07)."]
     try:
         comment(repo, pr, token, "\n".join(lines))
     except Exception as exc:
