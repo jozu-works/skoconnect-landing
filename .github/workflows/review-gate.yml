@@ -1,11 +1,23 @@
 name: review-gate
 
-# Ported verbatim from jozu-works/SkoConnect review-gate.yml (2026-11-04,
-# staging-lane for skoconnect-landing). Required fail-closed AI review.
-# Check-run name is matched by jozu-ops promote_runner (E6); keep it stable.
-# Runs on arc-runners-landing (the 3090 ARC fleet, added 2026-11-04): the
-# codex bridge binds only the tailnet address (100.89.200.72:8767) and is
-# unreachable from GitHub-hosted runners. Any reviewer failure FAILs closed.
+# Required reviewer — check-run name matched by jozu-ops promote_runner (E6);
+# keep it stable. OCR-ONLY port (founder directive Dec 7 2026, ratified Dec 8
+# for this repo): the gate runs ONLY Alibaba Open Code Review (OCR), model
+# glm-5.3 via the OpenCode Go relay (https://opencode.ai/zen/go/v1), pinned
+# engine tarball (sha512-verified before install). Qodo PR-Agent is REMOVED
+# entirely; the internal model chain (qwen3.8-flash / gpt-6-luna) is DISABLED
+# — it fabricated findings. The lane picker FAILS CLOSED when the
+# OPENCODE_GO_KEY secret is absent — no fallback reviewer exists. The OCR
+# lane receives NO GitHub token (env = OPENCODE_GO_KEY only): it reads a
+# data-only detached worktree of the PR head (never executed) and writes a
+# findings JSON artifact local to this run. The PR head checkout happens
+# only AFTER the reviewer has exited. review_gate.py — loaded from the
+# trusted base commit — is the SOLE publisher of the verdict; only a
+# machine-verifiable clean OCR artifact (status complete, zero comments,
+# every comment classifiable) passes; anything else FAILs closed with the
+# findings rendered for human disposition. Ported from jozu-works/SkoConnect
+# main + the SkoConnect-Mobile policy variant (Mobile PR #381).
+
 on:
   pull_request_target:
     branches: [main, develop]
@@ -26,11 +38,274 @@ jobs:
     runs-on: arc-runners-landing
     timeout-minutes: 45
     steps:
+      - name: OCR lane picker (sole review engine)
+        id: lane
+        shell: bash
+        env:
+          OPENCODE_GO_KEY: ${{ secrets.OPENCODE_GO_KEY }}
+        run: |
+          # Dec 7 2026 founder ruling: the gate runs ONLY the OCR reviewer.
+          # This picker carries no other secrets, reads no GH event context,
+          # runs no VCS command and writes ONLY the lane enum (primary|down)
+          # — consumed exclusively in step `if:` expressions (same
+          # hardening contract as the retired Qodo picker).
+          #
+          # FAIL CLOSED LOUDLY when the key is absent: there is NO fallback
+          # reviewer in this gate (Qodo removed; internal chain disabled) —
+          # a missing key must surface here, not silently skip the review.
+          lane=down
+          if [ -n "${OPENCODE_GO_KEY:-}" ]; then
+            lane=primary
+          else
+            echo "::error::OPENCODE_GO_KEY secret is not set — the OCR review lane cannot run and this gate has NO fallback reviewer (internal chain disabled, founder directive 2026-12-07). Gate FAILs closed."
+          fi
+          echo "lane=$lane" >> "$GITHUB_OUTPUT"
+
+      - name: Prepare head data for the tokenless OCR lane (data-only fetch)
+        id: prepdiff
+        if: steps.lane.outputs.lane == 'primary'
+        continue-on-error: true
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          # Data-only preparation for the tokenless OCR step: fetch the base
+          # and head commits into a throwaway BARE repo (no working tree,
+          # nothing executed) and write the merged diff to a file. The OCR
+          # step attaches a detached worktree of the head commit to this
+          # bare repo (still data-only: the PR head is never executed). The
+          # PR checkout below (working tree for the trusted verdict script)
+          # still happens only AFTER the reviewer step.
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/ocr-analysis"
+          git init -q --bare "$RUNNER_TEMP/ocr-analysis/repo.git"
+          cd "$RUNNER_TEMP/ocr-analysis/repo.git"
+          git remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
+          # Token is used ONLY by this trusted fetch; OCR never sees it.
+          AUTH_HEADER=$(python3 -c 'import base64,os; c="x-access-token:"+os.environ["GH_TOKEN"]; print("AUTHORIZATION: basic "+base64.b64encode(c.encode()).decode())')
+          git -c "http.https://github.com/.extraheader=$AUTH_HEADER" \
+            fetch --no-tags origin "$BASE_SHA" "$HEAD_SHA"
+          MB=$(git merge-base "$BASE_SHA" "$HEAD_SHA")
+          git diff "$MB" "$HEAD_SHA" > "$RUNNER_TEMP/ocr-analysis/head.diff"
+          echo "head diff: $(wc -c < "$RUNNER_TEMP/ocr-analysis/head.diff") bytes (base $MB)"
+          echo "merge_base=$MB" >> "$GITHUB_OUTPUT"
+
+      - name: Prepdiff failure fails closed (never silently skip the lane)
+        # Round-14 HIGH gate finding (ported from SkoConnect admin-web): the
+        # data-only fetch is continue-on-error, but a FAILED prepdiff must
+        # never silently skip the OCR lane (its if: requires outcome ==
+        # 'success'). This guard distinguishes "diff prep failed" (hard
+        # infra failure, exit 1) from "engine down" (OCR lane skipped; the
+        # verdict script still runs and FAILs closed — there is no fallback
+        # reviewer to absorb it).
+        if: always() && steps.prepdiff.outcome != 'success' && steps.lane.outputs.lane == 'primary'
+        run: |
+          echo "::error::prepdiff (data-only fetch) failed while the OCR lane is active — failing closed. This is NOT an engine-down skip; the lane was skipped by the absence of its input."
+          exit 1
+
+      - name: Open Code Review — tokenless sole review (glm-5.3 via Go relay)
+        id: ocr
+        if: steps.lane.outputs.lane == 'primary' && steps.prepdiff.outcome == 'success'
+        continue-on-error: true
+        env:
+          OPENCODE_GO_KEY: ${{ secrets.OPENCODE_GO_KEY }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          MERGE_BASE: ${{ steps.prepdiff.outputs.merge_base }}
+        shell: bash
+        run: |
+          # SOLE review engine (Dre ruling Dec 7 2026): Alibaba Open Code
+          # Review (OCR), model glm-5.3, pinned CLI. Ported from the proven
+          # SkoConnect (admin-web) pipeline. This step deliberately receives
+          # NO GitHub token: OCR reads the data-only worktree prepared above
+          # and writes findings JSON to a run-local artifact (schema:
+          # status/comments[{path,line,severity,content}]/summary — the
+          # ocr-700 pilot artifact). Publishing to GitHub is structurally
+          # impossible here; review_gate.py — loaded from the trusted base
+          # in a later step — is the SOLE publisher of the verdict.
+          #
+          # STANDING DATA-EXFIL RULE: diff content egresses ONLY to the
+          # OpenCode Go relay (https://opencode.ai/zen/go/v1) THROUGH the
+          # localhost header relay below — no third-party upload services,
+          # no egress fallbacks. The relay injects the two relay-mandatory
+          # headers (x-opencode-session + User-Agent: pr-agent/1.0); the OCR
+          # CLI points at 127.0.0.1:8791 and cannot reach anything else.
+          # Engine pin: @alibaba-group/open-code-review@1.14.9.
+          #
+          # Runner-pod npm guard (run 47873040506 root cause): the ARC runner
+          # pod pool is heterogeneous — some pods ship no node/npm on PATH,
+          # so `npm pack` dies with exit 127 and downstream misreports it as
+          # "engine down". Locate or bootstrap node before any npm call.
+          echo "node: $(command -v node || echo none) / npm: $(command -v npm || echo none)"
+          if ! command -v npm >/dev/null 2>&1; then
+            # No egress fallback: locate node in the runner tool cache /
+            # image bundles before anything else. Runtimes must not be
+            # pulled from the internet here (relay-only environment).
+            for d in /home/runner/externals/node*/bin \
+                     /usr/local/bin /usr/lib/node_modules/../bin \
+                     "$HOME/.nvm/versions/node"/*/bin \
+                     "$RUNNER_TOOL_CACHE"/node*/x64/bin; do
+              if [ -x "$d/npm" ]; then
+                export PATH="$d:$PATH"
+                echo "::notice::npm located off-PATH at $d"
+                break
+              fi
+            done
+          fi
+          if ! command -v npm >/dev/null 2>&1; then
+            echo "::error::runner pod $(hostname) has no node/npm anywhere (ARC image gap) — OCR lane will report down; fix the runner image, do not add egress fallbacks here"
+            exit 127
+          fi
+          node --version
+          npm --version
+          # Supply-chain pin: verify the exact tarball digest BEFORE install
+          # — a poisoned registry would otherwise execute arbitrary code on
+          # this runner (it can see OPENCODE_GO_KEY). A version bump must
+          # update the digest in the same change or this check fails closed.
+          OCR_ENGINE_SHA512=fecb8f5afffee95e454b746ea7fa3c7a011429ddadfcd950444bb2b4d9a7f911e44bdca383b187e9b8ecef22bc819f44748a25fa2799cc6b60ac32e9128923ed
+          npm pack --silent @alibaba-group/open-code-review@1.14.9 \
+            --pack-destination "$RUNNER_TEMP"
+          echo "$OCR_ENGINE_SHA512  $RUNNER_TEMP/alibaba-group-open-code-review-1.14.9.tgz" \
+            | sha512sum -c - \
+            || { echo "::error::OCR engine tarball digest mismatch — refusing to install (fail closed)"; exit 1; }
+          npm install -g --no-fund --no-audit \
+            "$RUNNER_TEMP/alibaba-group-open-code-review-1.14.9.tgz"
+          cat > "$RUNNER_TEMP/ocr-go-relay.py" <<'PY'
+          #!/usr/bin/env python3
+          """Header-injecting relay: OCR -> 127.0.0.1:8791 -> opencode.ai/zen/go/v1.
+
+          STANDING DATA-EXFIL RULE: UPSTREAM is the sole permitted egress target
+          for diff content and is hardcoded; every other destination is impossible
+          by construction.
+          """
+          import hmac, os, sys, urllib.request, urllib.error
+          from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+          UPSTREAM = "https://opencode.ai/zen/go/v1"
+          KEY = os.environ["OPENCODE_GO_KEY"]
+          LOCAL_TOKEN = os.environ["OCR_RELAY_TOKEN"]
+          HEADERS = {"x-opencode-session": "sko-ocr-gate", "User-Agent": "pr-agent/1.0"}
+
+          class Handler(BaseHTTPRequestHandler):
+              protocol_version = "HTTP/1.1"
+
+              def do_GET(self):
+                  # Round-20 HIGH gate finding: the startup probe sends GET;
+                  # answer 200 only when this handler is live. Under
+                  # HTTP/1.1 a response WITHOUT Content-Length has no body
+                  # delimiter and keep-alive never closes it — the readiness
+                  # probe then times out and the guard below fail-closes a
+                  # healthy relay. Send the length (mirror do_POST).
+                  body = b"relay-ok\n"
+                  self.send_response(200)
+                  self.send_header("Content-Type", "text/plain")
+                  self.send_header("Content-Length", str(len(body)))
+                  self.end_headers()
+                  self.wfile.write(body)
+
+              def do_POST(self):
+                  # ponytail: local token stops incidental same-host quota abuse;
+                  # compromised same-UID runners require process isolation.
+                  if not hmac.compare_digest(self.headers.get("Authorization", ""),
+                                             "Bearer " + LOCAL_TOKEN):
+                      self.send_error(401)
+                      return
+                  length = int(self.headers.get("Content-Length", 0))
+                  body = self.rfile.read(length)
+                  req = urllib.request.Request(UPSTREAM + self.path, data=body, method="POST")
+                  req.add_header("Content-Type", "application/json")
+                  req.add_header("Authorization", "Bearer " + KEY)
+                  for k, v in HEADERS.items():
+                      req.add_header(k, v)
+                  try:
+                      with urllib.request.urlopen(req, timeout=600) as resp:
+                          data = resp.read()
+                          self.send_response(resp.status)
+                          self.send_header("Content-Type", resp.headers.get("Content-Type", "application/json"))
+                  except urllib.error.HTTPError as e:
+                      data = e.read()
+                      self.send_response(e.code)
+                      self.send_header("Content-Type", "application/json")
+                  self.send_header("Content-Length", str(len(data)))
+                  self.end_headers()
+                  self.wfile.write(data)
+
+              def log_message(self, fmt, *args):
+                  sys.stderr.write("relay: " + (fmt % args) + "\n")
+
+          ThreadingHTTPServer(("127.0.0.1", 8791), Handler).serve_forever()
+          PY
+          export OCR_RELAY_TOKEN="$(python3 -c 'import secrets; print(secrets.token_urlsafe(32))')"
+          nohup python3 "$RUNNER_TEMP/ocr-go-relay.py" > "$RUNNER_TEMP/relay.log" 2>&1 &
+          RELAY_PID=$!
+          # Round-13 MEDIUM gate finding: the localhost relay must never
+          # outlive the step — kill it on EVERY exit path so later jobs on
+          # this runner never inherit a listener on 8791. (ARC runners are
+          # per-job and ephemeral; this is belt-and-braces, not the only
+          # boundary.)
+          trap 'kill "$RELAY_PID" 2>/dev/null || true' EXIT
+          for i in 1 2 3 4 5; do
+            if curl -s --max-time 2 -o /dev/null http://127.0.0.1:8791/; then
+              echo "relay ready"; break
+            fi
+            sleep 1
+          done
+          # Round-14 MEDIUM gate finding: distinguish "relay never started"
+          # from "OCR API error" — if the relay is not listening, fail the
+          # step closed HERE with the relay log, instead of letting the OCR
+          # CLI fail downstream with a confusing connection-refused error.
+          # (Also covers port 8791 already in use: bind fails, log says so.)
+          curl -s --max-time 2 -o /dev/null http://127.0.0.1:8791/ \
+            || { echo "::error::localhost OCR relay failed to start (relay log below) — failing closed (round-14 MEDIUM gate finding)";
+                 cat "$RUNNER_TEMP/relay.log" 2>/dev/null || true; exit 1; }
+          # Provider config written at run time from the repo secret; nothing
+          # key-shaped is committed. File perms 0600 (OCR enforces this too).
+          mkdir -p "$HOME/.opencodereview"
+          umask 077
+          python3 - <<'PY'
+          import json, os
+          cfg = {
+              "provider": "go-glm",
+              "custom_providers": {
+                  "go-glm": {
+                      "api_key": os.environ["OCR_RELAY_TOKEN"],
+                      "url": "http://127.0.0.1:8791",
+                      "protocol": "openai",
+                      "model": "glm-5.3",
+                      "timeout_sec": 600,
+                  }
+              },
+              "llm": {"timeout_sec": 600},
+          }
+          p = os.path.expanduser("~/.opencodereview/config.json")
+          with open(p, "w") as f:
+              json.dump(cfg, f)
+          os.chmod(p, 0o600)
+          print("provider config written:", p)
+          PY
+          # OCR needs a working tree: attach a detached worktree of the
+          # already-fetched head commit to the data-only bare repo (the PR
+          # head is never executed — OCR reads text and reports findings).
+          git -C "$RUNNER_TEMP/ocr-analysis/repo.git" \
+            worktree add --detach "$RUNNER_TEMP/ocr-analysis/wt" "$HEAD_SHA"
+          cd "$RUNNER_TEMP/ocr-analysis/wt"
+          ocr review --from "$MERGE_BASE" --to "$HEAD_SHA" \
+            --format json --output "$RUNNER_TEMP/ocr-analysis/ocr-result.json"
+          test -s "$RUNNER_TEMP/ocr-analysis/ocr-result.json" \
+            || { echo "OCR wrote no findings artifact; failing primary lane"; exit 1; }
+          # NOTE (mirrors the reconciled #678-onto-#679 ruling on admin-web):
+          # OCR exits 0 even when it skips the review entirely (binary-only
+          # diffs). A skip surfaces as a fail-closed verifiability error
+          # inside review_gate.py — there is no fallback reviewer to absorb
+          # it, only exact-blob founder dispositions could excuse it.
+
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: ${{ github.event.pull_request.head.sha }} # data only; never execute PR code
           fetch-depth: 0
           persist-credentials: false
+
       - name: Resolve live base head
         id: base
         env:
@@ -47,6 +322,7 @@ jobs:
             fetch --no-tags origin "refs/heads/${BASE_REF}"
           unset CRED
           echo "sha=$(git rev-parse "FETCH_HEAD")" >> "$GITHUB_OUTPUT"
+
       - name: Load reviewer from trusted base commit
         env:
           BASE_SHA: ${{ steps.base.outputs.sha }}
@@ -93,6 +369,28 @@ jobs:
           PYEOF
             exit 1
           fi
+
+      - name: OCR engine-down skip note (visible, never silent)
+        # Posted ONLY when the OCR lane did not complete. This is NOT a pass
+        # and there is NO fallback reviewer to absorb it (Qodo removed;
+        # internal chain disabled, founder directive 2026-12-07):
+        # review_gate.py FAILs the gate closed via the pending check +
+        # attribution step. Engine-down is always visible on the PR.
+        if: steps.ocr.outcome != 'success'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPOSITORY: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          OCR_OUTCOME: ${{ steps.ocr.outcome }}
+        shell: bash
+        run: |
+          export BODY="⚠️ **Open Code Review unavailable** (lane outcome: ${OCR_OUTCOME:-skipped}) — this gate has NO fallback reviewer (Qodo removed; internal chain disabled, founder directive 2026-12-07). review_gate.py FAILS the gate closed; request a manual review or fix the lane."
+          curl -fsS --retry 2 --max-time 15 -X POST \
+            -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' \
+            -H 'Content-Type: application/json' \
+            -d "$(python3 -c 'import json,os; print(json.dumps({"body": os.environ["BODY"]}))')" \
+            "https://api.github.com/repos/$GH_REPOSITORY/issues/$PR_NUMBER/comments" || true
+
       - name: Review PR diff and post gate verdict
         env:
           GH_TOKEN: ${{ github.token }}
@@ -105,4 +403,6 @@ jobs:
           BASE_SHA: ${{ steps.base.outputs.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           GITHUB_RUN_ID: ${{ github.run_id }}
+          OCR_ENGINE_STATUS: ${{ steps.ocr.outcome == 'success' && 'primary' || 'down' }}
+          OCR_FINDINGS_JSON: ${{ runner.temp }}/ocr-analysis/ocr-result.json
         run: python3 "$RUNNER_TEMP/review_gate.py" "$BASE_SHA" "$HEAD_SHA"
