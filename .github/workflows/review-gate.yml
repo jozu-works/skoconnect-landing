@@ -157,12 +157,20 @@ jobs:
             exit 127
           fi
           # Supply-chain pin: verify the exact tarball digest BEFORE install.
+          # HIGH gate finding (wa-ops-gateway #26): the auth material must NOT
+          # ride the environment during registry-dependent npm steps (transitive
+          # install scripts would see it) — stash it for the npm window and
+          # restore for local materialization only.
+          AUTH_STASH="$CODEX_AUTH_JSON"
+          unset CODEX_AUTH_JSON
           CODEX_ENGINE_SHA512=94f39350f9fdebcf0eb57b2d91f61b965cd3aef3a375040ee67e99f64ebe1fa4781bc627e9920950b0650e80c2126664424461241d1ea214f68bb3e38d88f14d
           npm pack --silent @openai/codex@0.174.0 --pack-destination "$RUNNER_TEMP"
           echo "$CODEX_ENGINE_SHA512  $RUNNER_TEMP/openai-codex-0.174.0.tgz" \
             | sha512sum -c - \
             || { echo "::error::Codex CLI tarball digest mismatch — refusing to install (fail closed)"; exit 1; }
           npm install -g --no-fund --no-audit "$RUNNER_TEMP/openai-codex-0.174.0.tgz"
+          export CODEX_AUTH_JSON="$AUTH_STASH"
+          unset AUTH_STASH
           # Subscription auth: materialize CODEX_HOME from the org secret.
           # 0700 dir / 0600 auth.json; the auth material never enters the
           # workflow text, logs, or any other step's environment.
