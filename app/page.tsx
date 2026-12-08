@@ -2,6 +2,7 @@
 /* eslint-disable @next/next/no-img-element, react/no-unescaped-entities */
 
 import { useState, useEffect } from 'react';
+import RequestAccessModal from '@/components/RequestAccessModal';
 
 // ─── Data ─────────────────────────────────────────────────────────────────────
 
@@ -163,118 +164,6 @@ const steps = [
 ];
 
 // ─── Component ────────────────────────────────────────────────────────────────
-
-const FUNCTIONS_URL = 'https://us-central1-school-connect-enterprise.cloudfunctions.net/requestAccess';
-
-function RequestAccessModal({ onClose, variant = 'pilot' }: { onClose: () => void; variant?: 'pilot' | 'demo' }) {
-  const [form, setForm] = useState({ school_name: '', contact_name: '', contact_email: '', phone: '', message: '' });
-  const [status, setStatus] = useState<'idle' | 'submitting' | 'success' | 'error'>('idle');
-  const [errorMsg, setErrorMsg] = useState('');
-
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setStatus('submitting');
-    setErrorMsg('');
-    try {
-      const res = await fetch(FUNCTIONS_URL, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(form),
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        setErrorMsg(data.error || 'Something went wrong. Please try again.');
-        setStatus('error');
-      } else {
-        setStatus('success');
-      }
-    } catch {
-      setErrorMsg('Network error. Please check your connection and try again.');
-      setStatus('error');
-    }
-  };
-
-  const inputStyle: React.CSSProperties = {
-    width: '100%', padding: '10px 14px', borderRadius: 8,
-    border: '1px solid rgba(255,255,255,0.15)', background: 'rgba(255,255,255,0.06)',
-    color: '#fff', fontSize: 16, outline: 'none', fontFamily: 'inherit',
-  };
-  const labelStyle: React.CSSProperties = { display: 'block', fontSize: 12, fontWeight: 600, color: 'rgba(255,255,255,0.55)', marginBottom: 6, textTransform: 'uppercase', letterSpacing: '0.06em' };
-
-  // Modal a11y: Escape closes; backdrop click also closes (presentation role keeps semantics clear)
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [onClose]);
-
-  return (
-    <div
-      role="presentation"
-      onClick={onClose}
-      style={{ position: 'fixed', inset: 0, background: 'rgba(4,47,46,0.85)', backdropFilter: 'blur(8px)', zIndex: 9999, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}
-    >
-      <div
-        role="presentation"
-        onClick={e => e.stopPropagation()}
-        style={{ background: 'linear-gradient(135deg, #042F2E 0%, #0a4a44 100%)', borderRadius: 20, padding: '32px 24px', maxWidth: 480, width: '100%', maxHeight: '90vh', overflowY: 'auto', border: '1px solid rgba(255,255,255,0.1)', boxShadow: '0 32px 80px rgba(0,0,0,0.5)', position: 'relative' }}
-      >
-        <button aria-label="Close dialog" className="lp-close-btn" onClick={onClose} style={{ position: 'absolute', top: 16, right: 16, background: 'none', border: 'none', color: 'rgba(255,255,255,0.4)', cursor: 'pointer', fontSize: 22, lineHeight: 1 }}>×</button>
-
-        {status === 'success' ? (
-          <div style={{ textAlign: 'center', padding: '24px 0' }}>
-            <div style={{ fontSize: 48, marginBottom: 16 }}>✅</div>
-            <h3 style={{ fontFamily: "'DM Serif Display', Georgia, serif", fontSize: 24, color: '#fff', marginBottom: 12 }}>Request Submitted!</h3>
-            <p style={{ color: 'rgba(255,255,255,0.65)', fontSize: 15, lineHeight: 1.6, marginBottom: 24 }}>
-              We received your request and will be in touch within 24 hours. Check your inbox for a confirmation email.
-            </p>
-            <button onClick={onClose} style={{ background: '#0D9488', color: '#fff', border: 'none', borderRadius: 10, padding: '12px 28px', fontSize: 15, fontWeight: 600, cursor: 'pointer' }}>Done</button>
-          </div>
-        ) : (
-          <>
-            <h3 style={{ fontFamily: "'DM Serif Display', Georgia, serif", fontSize: 24, color: '#fff', marginBottom: 6 }}>
-              {variant === 'demo' ? 'Talk to the Founder — 15 min' : "Start Your School's Pilot"}
-            </h3>
-            {variant === 'demo' ? (
-              <p style={{ color: 'rgba(255,255,255,0.5)', fontSize: 14, marginBottom: 28 }}>A 15-minute call to understand your school, answer implementation questions, and see whether the pilot is a fit. We’ll reply within one business day.</p>
-            ) : (
-              <p style={{ color: 'rgba(255,255,255,0.5)', fontSize: 14, marginBottom: 28 }}>Free during the pilot program — SkoConnect is live in production today. We'll be in touch within 24 hours.</p>
-            )}
-            <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-              <div>
-                <label htmlFor="sc-school-name" style={labelStyle}>School Name *</label>
-                <input id="sc-school-name" required autoComplete="organization" enterKeyHint="next" style={inputStyle} placeholder="St. Mary's Primary School" value={form.school_name} onChange={e => setForm(f => ({ ...f, school_name: e.target.value }))} />
-              </div>
-              <div>
-                <label htmlFor="sc-contact-name" style={labelStyle}>Your Name *</label>
-                <input id="sc-contact-name" required autoComplete="name" enterKeyHint="next" style={inputStyle} placeholder="Principal Jane Smith" value={form.contact_name} onChange={e => setForm(f => ({ ...f, contact_name: e.target.value }))} />
-              </div>
-              <div>
-                <label htmlFor="sc-contact-email" style={labelStyle}>Work Email *</label>
-                <input id="sc-contact-email" required type="email" autoComplete="email" inputMode="email" enterKeyHint="next" style={inputStyle} placeholder="principal@school.edu" value={form.contact_email} onChange={e => setForm(f => ({ ...f, contact_email: e.target.value }))} />
-              </div>
-              <div>
-                <label htmlFor="sc-phone" style={labelStyle}>Phone (optional)</label>
-                <input id="sc-phone" type="tel" autoComplete="tel" inputMode="tel" enterKeyHint="done" style={inputStyle} placeholder="+1 (555) 000-0000" value={form.phone} onChange={e => setForm(f => ({ ...f, phone: e.target.value }))} />
-              </div>
-              <div>
-                <label htmlFor="sc-message" style={labelStyle}>How did you hear about us? (optional)</label>
-                <textarea id="sc-message" rows={2} style={{ ...inputStyle, resize: 'vertical' }} placeholder="Word of mouth, social media, etc." value={form.message} onChange={e => setForm(f => ({ ...f, message: e.target.value }))} />
-              </div>
-              {status === 'error' && (
-                <p style={{ color: '#FCA5A5', fontSize: 13, padding: '10px 14px', background: 'rgba(220,38,38,0.15)', borderRadius: 8, border: '1px solid rgba(220,38,38,0.3)' }}>{errorMsg}</p>
-              )}
-              <button type="submit" disabled={status === 'submitting'} style={{ background: status === 'submitting' ? 'rgba(13,148,136,0.5)' : '#0D9488', color: '#fff', border: 'none', borderRadius: 10, padding: '13px 0', fontSize: 15, fontWeight: 700, cursor: status === 'submitting' ? 'not-allowed' : 'pointer', marginTop: 4 }}>
-                {status === 'submitting' ? 'Submitting…' : 'Start Your Free Pilot →'}
-              </button>
-              <p style={{ fontSize: 12, color: 'rgba(255,255,255,0.3)', textAlign: 'center' }}>No credit card required. The pilot program is free.</p>
-            </form>
-          </>
-        )}
-      </div>
-    </div>
-  );
-}
 
 export default function LandingPage() {
   const [scrolled, setScrolled] = useState(false);
@@ -522,7 +411,7 @@ export default function LandingPage() {
         /* M-7: coarse-pointer touch targets >= 44px (fine-pointer desktop untouched) */
         @media (pointer: coarse) {
           .lp-close-btn { width: 44px; height: 44px; }
-          .lp-play-badge { min-height: 44px; }
+          .lp-gp-link { display: inline-block; min-height: 44px; padding: 12px 0; }
           .lp-signin-link { min-height: 44px; }
           .lp-mailto { display: inline-flex; align-items: center; min-height: 44px; padding: 0 8px; }
           .lp-footer-link { display: inline-flex; align-items: center; min-height: 44px; }
@@ -714,7 +603,7 @@ export default function LandingPage() {
 
                 {/* Headline */}
                 <h1 className="serif h-r1" style={{ fontSize: 'clamp(2.8rem,5vw,4.4rem)', lineHeight: 1.08, letterSpacing: '-0.025em', color: '#fff', marginBottom: 24 }}>
-                  Replace WhatsApp chaos with accountable school communication in one day.
+                  Send a notice to every parent in 30 seconds — and know exactly who read it.
                 </h1>
 
                 {/* Sub */}
@@ -722,8 +611,8 @@ export default function LandingPage() {
                   Minute-perfect scheduled notices, two-way messaging with teacher reply hours, digital forms, emergency broadcasts, and AI document processing — one system built for Jamaican schools.
                 </p>
 
-                {/* CTAs */}
-                <div className="h-r3" style={{ display: 'flex', flexWrap: 'wrap', gap: 12, marginBottom: 20 }}>
+                {/* CTAs — 'Start Your Free Pilot →' is the sole primary button (CRO de-dup) */}
+                <div className="h-r3" style={{ display: 'flex', flexWrap: 'wrap', gap: 12, marginBottom: 14 }}>
                   <button onClick={() => setShowModal('pilot')} className="btn-teal" style={{ padding: '14px 28px', borderRadius: 12, fontSize: 16, fontWeight: 600, color: '#fff', background: '#0D9488', border: 'none', cursor: 'pointer', display: 'inline-block' }}>
                     <span>Start Your Free Pilot →</span>
                   </button>
@@ -731,25 +620,19 @@ export default function LandingPage() {
                     See How It Works
                   </button>
                 </div>
+                <p style={{ color: 'rgba(255,255,255,0.5)', fontSize: 14, marginBottom: 16 }}>No credit card. Live in one day.</p>
 
-                {/* Google Play badge */}
-                <a href="https://play.google.com/store/apps/details?id=com.skoconnect.skoconnect"
-                   target="_blank" rel="noopener noreferrer"
-                   className="h-r3 lp-play-badge"
-                   style={{ display: 'inline-flex', alignItems: 'center', gap: 10, background: '#000', borderRadius: 12, padding: '8px 16px 8px 12px', textDecoration: 'none', marginBottom: 36, transition: 'transform 0.15s ease', border: '1px solid rgba(255,255,255,0.15)' }}
-                   onMouseEnter={e => e.currentTarget.style.transform = 'translateY(-1px)'}
-                   onMouseLeave={e => e.currentTarget.style.transform = 'translateY(0)'}>
-                  <svg width="20" height="22" viewBox="0 0 22 22" fill="none" style={{ flexShrink: 0 }}>
-                    <path d="M0.73 1.45C0.5 1.7 0.4 2.05 0.4 2.5V19.5C0.4 19.95 0.5 20.3 0.73 20.55L0.8 20.62L10.2 11.22V11.1V10.98L0.8 1.38L0.73 1.45Z" fill="#2196F3"/>
-                    <path d="M13.3 14.3L10.2 11.22V11.1V10.98L13.3 7.9L13.37 7.97L17.05 10.06C18.1 10.65 18.1 11.55 17.05 12.14L13.37 14.23L13.3 14.3Z" fill="#FFC107"/>
-                    <path d="M13.37 14.23L10.2 11.1L0.73 20.55C1.13 21 1.85 21.05 2.6 20.65L13.37 14.23Z" fill="#F44336"/>
-                    <path d="M13.37 7.97L2.6 1.55C1.85 1.1 1.13 1.2 0.73 1.65L10.2 11.1L13.37 7.97Z" fill="#4CAF50"/>
-                  </svg>
-                  <span style={{ color: '#fff', lineHeight: 1.2 }}>
-                    <span style={{ display: 'block', fontSize: 9, fontWeight: 400, opacity: 0.75, letterSpacing: '0.02em' }}>GET IT ON</span>
-                    <span style={{ display: 'block', fontSize: 14, fontWeight: 600 }}>Google Play</span>
-                  </span>
-                </a>
+                {/* Google Play — demoted to a secondary text link (CRO de-dup) */}
+                <div style={{ marginBottom: 36 }}>
+                  <a href="https://play.google.com/store/apps/details?id=com.skoconnect.skoconnect"
+                     target="_blank" rel="noopener noreferrer"
+                     className="h-r3 lp-gp-link"
+                     style={{ color: 'rgba(255,255,255,0.55)', fontSize: 14, fontWeight: 500, textDecoration: 'underline', textUnderlineOffset: '3px' }}
+                     onMouseEnter={e => (e.currentTarget.style.color = '#99F6E4')}
+                     onMouseLeave={e => (e.currentTarget.style.color = 'rgba(255,255,255,0.55)')}>
+                    Parents & teachers: get the app on Google Play
+                  </a>
+                </div>
 
                 {/* Trust pills */}
                 <div className="h-r4" style={{ display: 'flex', flexWrap: 'wrap', gap: 20 }}>
@@ -1119,7 +1002,7 @@ export default function LandingPage() {
             <p style={{ color: 'rgba(255,255,255,0.65)', fontSize: 18, lineHeight: 1.6, marginBottom: 44, maxWidth: 480, margin: '0 auto 44px' }}>
               SkoConnect is live in production and on Google Play. The Free Pilot Program is available at no cost to participating schools during the pilot period. Pricing for full rollout will be shared before the pilot ends. No credit card required, and no school will be charged automatically. The mobile app is free to download, but access is activated through a school's subscription or pilot enrollment — families do not pay separately for the app.
             </p>
-            <div className="final-cta-buttons" style={{ display: 'flex', flexWrap: 'wrap', gap: 14, justifyContent: 'center', marginBottom: 20 }}>
+            <div className="final-cta-buttons" style={{ display: 'flex', flexWrap: 'wrap', gap: 14, justifyContent: 'center', marginBottom: 14 }}>
               <button onClick={() => setShowModal('pilot')} className="btn-teal" style={{ display: 'inline-block', padding: '15px 32px', borderRadius: 12, fontSize: 16, fontWeight: 600, color: '#fff', background: '#0D9488', border: 'none', cursor: 'pointer', boxShadow: '0 4px 32px rgba(20,184,166,0.4)' }}>
                 <span>Start Your Free Pilot →</span>
               </button>
@@ -1127,23 +1010,15 @@ export default function LandingPage() {
                 Talk to the Founder — 15 min
               </button>
             </div>
+            <p style={{ color: 'rgba(255,255,255,0.5)', fontSize: 14, marginBottom: 16 }}>No credit card. Live in one day.</p>
             <div style={{ marginBottom: 28 }}>
               <a href="https://play.google.com/store/apps/details?id=com.skoconnect.skoconnect"
                  target="_blank" rel="noopener noreferrer"
-                 className="lp-play-badge"
-                 style={{ display: 'inline-flex', alignItems: 'center', gap: 10, background: '#000', borderRadius: 12, padding: '8px 16px 8px 12px', textDecoration: 'none', transition: 'transform 0.15s ease', border: '1px solid rgba(255,255,255,0.15)' }}
-                 onMouseEnter={e => e.currentTarget.style.transform = 'translateY(-1px)'}
-                 onMouseLeave={e => e.currentTarget.style.transform = 'translateY(0)'}>
-                <svg width="20" height="22" viewBox="0 0 22 22" fill="none" style={{ flexShrink: 0 }}>
-                  <path d="M0.73 1.45C0.5 1.7 0.4 2.05 0.4 2.5V19.5C0.4 19.95 0.5 20.3 0.73 20.55L0.8 20.62L10.2 11.22V11.1V10.98L0.8 1.38L0.73 1.45Z" fill="#2196F3"/>
-                  <path d="M13.3 14.3L10.2 11.22V11.1V10.98L13.3 7.9L13.37 7.97L17.05 10.06C18.1 10.65 18.1 11.55 17.05 12.14L13.37 14.23L13.3 14.3Z" fill="#FFC107"/>
-                  <path d="M13.37 14.23L10.2 11.1L0.73 20.55C1.13 21 1.85 21.05 2.6 20.65L13.37 14.23Z" fill="#F44336"/>
-                  <path d="M13.37 7.97L2.6 1.55C1.85 1.1 1.13 1.2 0.73 1.65L10.2 11.1L13.37 7.97Z" fill="#4CAF50"/>
-                </svg>
-                <span style={{ color: '#fff', lineHeight: 1.2 }}>
-                  <span style={{ display: 'block', fontSize: 9, fontWeight: 400, opacity: 0.75, letterSpacing: '0.02em' }}>GET IT ON</span>
-                  <span style={{ display: 'block', fontSize: 14, fontWeight: 600 }}>Google Play</span>
-                </span>
+                 className="lp-gp-link"
+                 style={{ color: 'rgba(255,255,255,0.55)', fontSize: 14, fontWeight: 500, textDecoration: 'underline', textUnderlineOffset: '3px' }}
+                 onMouseEnter={e => (e.currentTarget.style.color = '#99F6E4')}
+                 onMouseLeave={e => (e.currentTarget.style.color = 'rgba(255,255,255,0.55)')}>
+                Parents & teachers: get the app on Google Play
               </a>
             </div>
             <p style={{ color: 'rgba(255,255,255,0.35)', fontSize: 13 }}>

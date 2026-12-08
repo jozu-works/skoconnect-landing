@@ -28,7 +28,7 @@ describe('LandingPage — RequestAccessModal', () => {
   it('renders the landing page shell', () => {
     render(<LandingPage />);
     expect(
-      screen.getByText(/replace whatsapp chaos with accountable school communication/i),
+      screen.getByText(/send a notice to every parent in 30 seconds/i),
     ).toBeInTheDocument();
   });
 
