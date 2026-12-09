@@ -10,6 +10,7 @@ merge verdict; an advisory comment never overrides them.
 import hashlib
 import json
 import os
+import re
 import random
 import socket
 import subprocess
