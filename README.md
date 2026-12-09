@@ -12,3 +12,4 @@ Every PR to `main`/`develop` runs:
 - **AI review gate** — org-wide reviewer gate (see jozu-ops#83 BC5).
 
 Wave-1 fleet CI tracking: jozu-works/jozu-ops#155.
+- Gate review prompt is fed to the Codex engine via stdin (ARG_MAX-safe; port of SkoConnect #750, landed in #48).
