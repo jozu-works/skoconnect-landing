@@ -1,6 +1,6 @@
 name: ARC Routing Probe
 on:
-  workflow_dispatch:
+  pull_request:
 jobs:
   echo:
     runs-on: arc-runners-landing
