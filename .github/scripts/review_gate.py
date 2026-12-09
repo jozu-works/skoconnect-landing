@@ -28,6 +28,7 @@ variant (Mobile PR #381).
 import hashlib
 import json
 import os
+import re
 import random
 import socket
 import subprocess
