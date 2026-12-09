@@ -1,0 +1,8 @@
+name: ARC Routing Probe
+on:
+  workflow_dispatch:
+jobs:
+  echo:
+    runs-on: arc-runners-landing
+    steps:
+      - run: echo "arc routing probe ok"
