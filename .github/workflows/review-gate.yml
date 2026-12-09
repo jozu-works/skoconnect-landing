@@ -234,7 +234,7 @@ jobs:
           START=$(date +%s)
           timeout 1200 codex exec -m gpt-6-luna -c model_reasoning_effort="medium" \
             --sandbox read-only --skip-git-repo-check \
-            "$(cat "$RUNNER_TEMP/codex-prompt.txt")" </dev/null \
+            - < "$RUNNER_TEMP/codex-prompt.txt" \
             > "$RUNNER_TEMP/ocr-analysis/codex-out.txt" 2> "$RUNNER_TEMP/ocr-analysis/codex-err.txt" \
             || { echo "::error::Codex engine invocation failed (exit $?) — failing primary lane"; tail -5 "$RUNNER_TEMP/ocr-analysis/codex-err.txt" || true; exit 1; }
           echo "codex engine latency: $(( $(date +%s) - START ))s"
