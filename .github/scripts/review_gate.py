@@ -1,29 +1,11 @@
 #!/usr/bin/env python3
-"""Required PR review gate — OCR is the SOLE review authority (no fallback).
+"""Required PR AI review gate: Codex CLI gpt-6-luna, subscription auth.
 
-Dre ruling Oct 28 2026: no reviewer run on the head SHA = not mergeable.
-Dec 7 2026 founder directive (voice; OCR-only campaign ratified Dec 8): the
-gate runs ONLY the Open Code Review (OCR) reviewer — Alibaba Open Code
-Review, model glm-5.3 via the OpenCode Go relay, running TOKENLESS and
-analysis-only in its own workflow step (data-only detached worktree of the
-head; env = OPENCODE_GO_KEY only — the step receives no GitHub token, so it
-cannot post comments, reviews or check runs). Qodo PR-Agent is REMOVED from
-this gate entirely. This script ingests the findings JSON artifact the
-tokenless OCR step wrote THIS run and is the SOLE publisher of the verdict.
-Only a machine-verifiable clean artifact (status complete, zero comments,
-every comment classifiable, full coverage) certifies the review; anything
-else — engine down, malformed, partial, or finding-bearing — FAILs the gate
-closed with the findings rendered for human disposition.
-
-Reviewer FALLBACK chain — DISABLED (founder directive Dec 7 2026, voice):
-"disable the secondary reviewer... remove it from our entire CI workflow."
-The internal model chain (qwen3.8-flash / gpt-6-luna) fabricated findings
-(nonexistent API-parameter claims repeated after refutation). LANES is empty
-and review() raises with a named reason, so any path that would have engaged
-the fallback now FAILs closed. Restore the LANES tuple to re-enable.
-
-Ported from jozu-works/SkoConnect main + the SkoConnect-Mobile policy
-variant (Mobile PR #381).
+The tokenless engine reviews the PR-head diff in a data-only worktree.
+This trusted-base script alone publishes the verdict comment; no alternate
+reviewer runs. HIGH/CRITICAL findings, engine failure, or unverifiable
+artifacts fail closed. Only the head-SHA check and exit code carry the
+merge verdict; an advisory comment never overrides them.
 """
 import hashlib
 import json
@@ -347,7 +329,7 @@ def _ocr_comment_finding(entry):
 
 
 def ocr_file_verdict(path):
-    """Classify the tokenless OCR findings JSON artifact written THIS run.
+    """Classify the tokenless Codex findings JSON artifact written THIS run.
 
     Machine-verifiable clean ONLY when the artifact:
       - parses as a JSON object with status == "complete";
@@ -680,8 +662,8 @@ def split_diff(diff, limit=38000):
 
 
 def run(base, head, repo, pr, token, ocr_engine="down", ocr_findings_json=None, run_id=None):
-    """Dec 7 2026 founder ruling: OCR is the SOLE review authority, running
-    TOKENLESS and analysis-only.
+    """Codex CLI is the sole review authority, running tokenless
+    and analysis-only (founder directives 2026-12-07/08).
 
     ocr_engine='primary' → ingest the OCR findings JSON artifact written by
     this run's tokenless OCR step. Only a machine-verifiable clean artifact
@@ -819,11 +801,34 @@ def run(base, head, repo, pr, token, ocr_engine="down", ocr_findings_json=None, 
         except Exception as exc:
             errors.append(f"diff setup: {exc}")
 
+    # The tokenless engine writes run-local coverage and latency; only publish
+    # validated scalar provenance, never infer a count from finding paths.
+    files_reviewed, engine_latency = "unavailable", "unavailable"
+    artifact_path = ocr_findings_json
+    if artifact_path:
+        try:
+            with open(artifact_path, encoding="utf-8") as artifact_file:
+                metadata = json.load(artifact_file).get("summary", {})
+            count = metadata.get("files_reviewed")
+            latency = metadata.get("engine_latency_seconds")
+            if type(count) is int and count >= 0:
+                files_reviewed = str(count)
+            if type(latency) is int and latency >= 0:
+                engine_latency = f"{latency}s"
+        except (OSError, ValueError, TypeError, AttributeError):
+            pass  # The existing artifact classifier still fails closed.
     counts = {sev: sum(f["severity"] == sev for f in findings) for sev in SEVERITIES}
     verdict = "FAIL" if errors or counts["critical"] or counts["high"] else "PASS"
     breakdown = ", ".join(f"{sev}: {counts[sev]}" for sev in
                           ("critical", "high", "medium", "low", "info") if counts[sev]) or "none"
-    lines = [f"## 🔒 AI Review Gate — {verdict}", "",
+    reviewed_at = subprocess.check_output(
+        ["date", "-u", "+%Y-%m-%dT%H:%M:%SZ"], text=True).strip()
+    state = ("machine-verifiable clean" if verdict == "PASS" and not findings
+             else "findings present" if findings else "unverified (fail closed)")
+    provenance = ("engine gpt-6-luna (Codex CLI, subscription auth, effort medium) "
+                  f"| files reviewed: {files_reviewed} | engine latency: {engine_latency} "
+                  f"| verdict: {state} | UTC {reviewed_at}")
+    lines = [f"## 🔒 AI Review Gate — {verdict}", provenance, "",
              f"Reviewer ran on head SHA `{head}` · findings: **{len(findings)}** ({breakdown})"]
     # Engine-labeling standard (SkoConnect 47d1d492 era / Mobile d091534):
     # the verdict comment names WHICH engine produced the verdict — never

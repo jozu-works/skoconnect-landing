@@ -1,38 +1,11 @@
 name: review-gate
 
-# CODEX ENGINE ROLLOUT (founder sanction Dec 8 2026, verbatim: "Wire it in
-# and let's test it out, one round of testing, then we move forward" +
-# "proceed"). Engine swapped to the ChatGPT-subscription Codex CLI (model
-# gpt-6-luna — the highest Codex-capable model this ChatGPT auth exposes;
-# gpt-5-codex is NOT supported by ChatGPT accounts), reasoning effort MEDIUM,
-# validated E2E on branch codex-engine-pilot (commit a329883: fabrication-free
-# probes, ARC E2E PASS). The lane picker gates on secret CODEX_AUTH_JSON
-# (auth_mode=chatgpt). NOTE: ChatGPT rotates OAuth refresh tokens — a
-# rotation elsewhere can invalidate the stored secret mid-flight; re-sync per
-# the jozu-ops runbook docs/runbooks/codex-auth-resync.md. The historical
-# comment block below names the retired Go-relay OCR lane — provenance only.
-# Fail-closed contract UNCHANGED: data-only worktree, findings JSON schema,
-# review_gate.py (trusted base) is the SOLE verdict publisher, any engine
-# error FAILs closed, no fallback reviewer.
-
-# Required reviewer — check-run name matched by jozu-ops promote_runner (E6);
-# keep it stable. OCR-ONLY port (founder directive Dec 7 2026, ratified Dec 8
-# for this repo): the gate runs ONLY Alibaba Open Code Review (OCR), model
-# glm-5.3 via the OpenCode Go relay (https://opencode.ai/zen/go/v1), pinned
-# engine tarball (sha512-verified before install). Qodo PR-Agent is REMOVED
-# entirely; the internal model chain (qwen3.8-flash / gpt-6-luna) is DISABLED
-# — it fabricated findings. The lane picker FAILS CLOSED when the
-# OPENCODE_GO_KEY secret is absent — no fallback reviewer exists. The OCR
-# lane receives NO GitHub token (env = OPENCODE_GO_KEY only): it reads a
-# data-only detached worktree of the PR head (never executed) and writes a
-# findings JSON artifact local to this run. The PR head checkout happens
-# only AFTER the reviewer has exited. review_gate.py — loaded from the
-# trusted base commit — is the SOLE publisher of the verdict; only a
-# machine-verifiable clean OCR artifact (status complete, zero comments,
-# every comment classifiable) passes; anything else FAILs closed with the
-# findings rendered for human disposition. Ported from jozu-works/SkoConnect
-# main + the SkoConnect-Mobile policy variant (Mobile PR #381).
-
+# Active architecture: Codex CLI gpt-6-luna, ChatGPT subscription auth,
+# effort medium. The tokenless engine reviews a data-only PR-head diff;
+# review_gate.py loaded from the trusted base is the sole verdict publisher.
+# Missing/incomplete review and HIGH/CRITICAL findings fail closed; no
+# secondary reviewer can produce a passing verdict.
+# History: Qodo removed from CI 2026-12-07; Codex sole engine 2026-12-08 (founder directives).
 on:
   pull_request_target:
     branches: [main, develop]
@@ -237,11 +210,12 @@ jobs:
             - < "$RUNNER_TEMP/codex-prompt.txt" \
             > "$RUNNER_TEMP/ocr-analysis/codex-out.txt" 2> "$RUNNER_TEMP/ocr-analysis/codex-err.txt" \
             || { echo "::error::Codex engine invocation failed (exit $?) — failing primary lane"; tail -5 "$RUNNER_TEMP/ocr-analysis/codex-err.txt" || true; exit 1; }
-          echo "codex engine latency: $(( $(date +%s) - START ))s"
+          export ENGINE_LATENCY_SECONDS="$(( $(date +%s) - START ))"
+          echo "codex engine latency: ${ENGINE_LATENCY_SECONDS}s"
           # Transform the engine's findings JSON into the OCR artifact schema
           # so review_gate.py ingests it UNCHANGED (status/comments/summary).
           python3 - <<'PY'
-          import json, os, re
+          import json, os, re, subprocess
           out_dir = os.path.join(os.environ["RUNNER_TEMP"], "ocr-analysis")
           raw = open(os.path.join(out_dir, "codex-out.txt"), encoding="utf-8").read()
           m = re.search(r'\{[\s\S]*\}', raw)  # last JSON object in the transcript
@@ -256,7 +230,15 @@ jobs:
               raise SystemExit("findings list missing from Codex JSON — failing closed")
           severities = {"critical", "high", "medium", "low", "info"}
           comments = []
-          files = set()
+          # The prompt includes the complete merge-base/head diff, not just
+          # files named by findings (clean verdicts have zero findings).
+          changed = subprocess.check_output(
+              ["git", "-C", os.path.join(out_dir, "wt"), "diff",
+               "--name-only", "-z", os.environ["MERGE_BASE"], os.environ["HEAD_SHA"]]
+          ).split(b"\0")
+          files_reviewed = len([p for p in changed if p])
+          if files_reviewed == 0:
+              raise SystemExit("no changed files in Codex diff — failing closed")
           for f in findings:
               if not isinstance(f, dict):
                   raise SystemExit(f"non-object finding: {f!r} — failing closed")
@@ -271,11 +253,12 @@ jobs:
               except (TypeError, ValueError):
                   line = "?"
               comments.append({"path": path, "line": line, "severity": sev, "content": content})
-              files.add(path)
           artifact = {
               "status": "complete",
               "comments": comments,
-              "summary": {"files_reviewed": len(files), "engine": "codex-gpt-6-luna-medium"},
+              "summary": {"files_reviewed": files_reviewed,
+                          "engine_latency_seconds": int(os.environ["ENGINE_LATENCY_SECONDS"]),
+                          "engine": "codex-gpt-6-luna-medium"},
           }
           with open(os.path.join(out_dir, "ocr-result.json"), "w", encoding="utf-8") as fh:
               json.dump(artifact, fh)
@@ -355,7 +338,7 @@ jobs:
 
       - name: Codex engine-down skip note (visible, never silent)
         # Posted ONLY when the OCR lane did not complete. This is NOT a pass
-        # and there is NO fallback reviewer to absorb it (Qodo removed;
+        # and there is NO fallback reviewer to absorb it (retired reviewer excluded;
         # internal chain disabled, founder directive 2026-12-07):
         # review_gate.py FAILs the gate closed via the pending check +
         # attribution step. Engine-down is always visible on the PR.
@@ -367,7 +350,7 @@ jobs:
           OCR_OUTCOME: ${{ steps.ocr.outcome }}
         shell: bash
         run: |
-          export BODY="⚠️ **Codex review engine unavailable** (lane outcome: ${OCR_OUTCOME:-skipped}) — this gate has NO fallback reviewer (Qodo removed; internal chain disabled, founder directive 2026-12-07). review_gate.py FAILS the gate closed; request a manual review or fix the lane."
+          export BODY="⚠️ **Codex review engine unavailable** (lane outcome: ${OCR_OUTCOME:-skipped}) — this gate has NO fallback reviewer (retired reviewer excluded; internal chain disabled, founder directive 2026-12-07). review_gate.py FAILS the gate closed; request a manual review or fix the lane."
           curl -fsS --retry 2 --max-time 15 -X POST \
             -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' \
             -H 'Content-Type: application/json' \
