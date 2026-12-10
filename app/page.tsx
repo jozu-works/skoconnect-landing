@@ -1224,7 +1224,7 @@ export default function LandingPage() {
                 <span style={{ color: '#A8A29E', fontSize: 12 }}>Hosted on Google Cloud Firebase infrastructure</span>
                 <span style={{ color: '#A8A29E' }}>·</span>
                 <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12, color: '#14B8A6' }}>
-                  <span style={{ width: 6, height: 6, borderRadius: '50%', background: '#14B8A6', display: 'inline-block', animation: 'pulseDot 2s ease-in-out infinite' }} />
+                  <span style={{ width: 6, height: 6, borderRadius: '50%', background: '#14B8A6', display: 'inline-block', animation: 'pulseDot 2s ease-in-out infinite' }} />{' '}
                   All systems operational
                 </span>
               </div>
