@@ -26,6 +26,49 @@ def load_gate():
     return module
 
 
+class ArtifactCoverageTest(unittest.TestCase):
+    """Coverage must be compared to the trusted git diff, including clean runs."""
+
+    def setUp(self):
+        self.gate = load_gate()
+        self.gate.git = mock.Mock(side_effect=lambda *args: (
+            "base0000" if args[0] == "merge-base" else "a.py\0b.py\0c.py\0"))
+        self.tmp = __import__("tempfile").TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.artifact = Path(self.tmp.name) / "artifact.json"
+
+    def classify(self, count, comments=None):
+        self.artifact.write_text(json.dumps({"status": "complete", "comments": comments or [],
+                                             "summary": {"files_reviewed": count}}))
+        return self.gate.ocr_file_verdict(str(self.artifact), "base0000", "head1111")
+
+    def test_zero_findings_zero_coverage_on_three_changed_files_fails(self):
+        clean, _, _, problems = self.classify(0)
+        self.assertFalse(clean)
+        self.assertTrue(any("coverage" in p for p in problems))
+
+    def test_clean_three_of_three_passes(self):
+        clean, findings, _, problems = self.classify(3)
+        self.assertTrue(clean)
+        self.assertEqual((findings, problems), ([], []))
+
+    def test_reported_findings_do_not_replace_complete_coverage(self):
+        finding = {"path": "a.py", "severity": "high", "content": "unsafe change", "line": 1}
+        clean, findings, _, problems = self.classify(1, [finding])
+        self.assertFalse(clean)
+        self.assertEqual(len(findings), 1)
+        self.assertTrue(any("coverage" in p for p in problems))
+
+    def test_malformed_and_overreported_counts_fail(self):
+        for value in ("3", True, -1, 4, None):
+            with self.subTest(value=value):
+                self.assertFalse(self.classify(value)[0])
+
+    def test_git_diff_failure_fails_closed(self):
+        self.gate.git.side_effect = RuntimeError("git unavailable")
+        self.assertFalse(self.classify(3)[0])
+
+
 class HeadShaCheckRunTest(unittest.TestCase):
     def setUp(self):
         self.gate = load_gate()
