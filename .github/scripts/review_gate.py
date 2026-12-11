@@ -329,8 +329,8 @@ def _ocr_comment_finding(entry):
             "description": content[:3900] + note}
 
 
-def ocr_file_verdict(path):
-    """Classify the tokenless Codex findings JSON artifact written THIS run.
+def ocr_file_verdict(path, base, head):
+    """Classify the tokenless OCR findings JSON artifact written THIS run.
 
     Machine-verifiable clean ONLY when the artifact:
       - parses as a JSON object with status == "complete";
@@ -356,6 +356,24 @@ def ocr_file_verdict(path):
     if not isinstance(data, dict):
         return False, [], "OCR artifact is not a JSON object", []
     problems = []
+    # Artifact coverage is a claim, never evidence by itself. Reconcile it to
+    # the trusted checkout's merge-base/head delta; an empty or unreadable git
+    # delta cannot certify a clean review (including zero-finding artifacts).
+    try:
+        merge_base = git("merge-base", base, head).strip()
+        changed = [p for p in git("diff", "--name-only", "-z", merge_base,
+                                  head).split("\0") if p]
+        if not changed or len(changed) != len(set(changed)):
+            raise ValueError("empty or duplicate changed-path list")
+        expected_count = len(changed)
+    except Exception as exc:
+        expected_count = None
+        problems.append(f"coverage: trusted git diff unavailable: {exc}")
+    metadata = data.get("summary")
+    count = metadata.get("files_reviewed") if isinstance(metadata, dict) else None
+    if type(count) is not int or expected_count is None or count != expected_count:
+        problems.append(f"coverage: files_reviewed={count!r}, "
+                        f"git changed paths={expected_count!r} (must match)")
     status = str(data.get("status") or "").strip().lower()
     if status != "complete":
         problems.append(f"status={status or 'missing'} (clean requires 'complete')")
@@ -372,7 +390,8 @@ def ocr_file_verdict(path):
             findings.append(finding)
     clean = not problems and not findings
     summary = (f"status: {status or 'missing'}; comments: {len(findings)}; "
-               f"files_reviewed: {data.get('summary', {}).get('files_reviewed', 'n/a')}")
+               f"files_reviewed: {count if type(count) is int else 'invalid'}"
+               f"/{expected_count if expected_count is not None else 'unavailable'}")
     if problems:
         summary += "; unverified because: " + "; ".join(problems[:10])
     return clean, findings, summary, problems
@@ -699,7 +718,7 @@ def run(base, head, repo, pr, token, ocr_engine="down", ocr_findings_json=None, 
         else:
             try:
                 clean, ocr_findings, summary, _problems = \
-                    ocr_file_verdict(ocr_findings_json)
+                    ocr_file_verdict(ocr_findings_json, base, head)
                 # Belt-and-braces: keep the explicit findings re-check so the
                 # clean invariant can never drift from ocr_file_verdict.
                 ocr_verified_clean = clean and not ocr_findings
