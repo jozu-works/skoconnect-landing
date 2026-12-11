@@ -241,7 +241,7 @@ jobs:
           # Transform the engine's findings JSON into the OCR artifact schema
           # so review_gate.py ingests it UNCHANGED (status/comments/summary).
           python3 - <<'PY'
-          import json, os, re
+          import json, os, re, subprocess
           out_dir = os.path.join(os.environ["RUNNER_TEMP"], "ocr-analysis")
           raw = open(os.path.join(out_dir, "codex-out.txt"), encoding="utf-8").read()
           m = re.search(r'\{[\s\S]*\}', raw)  # last JSON object in the transcript
@@ -256,7 +256,18 @@ jobs:
               raise SystemExit("findings list missing from Codex JSON — failing closed")
           severities = {"critical", "high", "medium", "low", "info"}
           comments = []
-          files = set()
+          # files_reviewed must equal the TRUSTED changed-path count of the
+          # merge-base/head diff the prompt covers. Finding paths are empty
+          # on a clean verdict and can never define coverage: review_gate.py
+          # (#52) rejects any artifact whose files_reviewed does not match
+          # the changed paths it recomputes itself.
+          changed = subprocess.check_output(
+              ["git", "-C", os.path.join(out_dir, "wt"), "diff",
+               "--name-only", "-z", os.environ["MERGE_BASE"], os.environ["HEAD_SHA"]]
+          ).split(b"\0")
+          files_reviewed = len([p for p in changed if p])
+          if files_reviewed == 0:
+              raise SystemExit("no changed files in Codex diff — failing closed")
           for f in findings:
               if not isinstance(f, dict):
                   raise SystemExit(f"non-object finding: {f!r} — failing closed")
@@ -271,11 +282,11 @@ jobs:
               except (TypeError, ValueError):
                   line = "?"
               comments.append({"path": path, "line": line, "severity": sev, "content": content})
-              files.add(path)
           artifact = {
               "status": "complete",
               "comments": comments,
-              "summary": {"files_reviewed": len(files), "engine": "codex-gpt-6-luna-medium"},
+              "summary": {"files_reviewed": files_reviewed,
+                          "engine": "codex-gpt-6-luna-medium"},
           }
           with open(os.path.join(out_dir, "ocr-result.json"), "w", encoding="utf-8") as fh:
               json.dump(artifact, fh)
