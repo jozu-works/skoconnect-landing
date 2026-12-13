@@ -19,6 +19,33 @@ function fillValidForm(email = '  Parent@School.Com  ') {
   fireEvent.click(screen.getByLabelText(baseProps.confirmLabel));
 }
 
+describe('DeletionForm — GA4 (SAGE C1: compliance, NOT lead capture)', () => {
+  let fetchMock: jest.Mock;
+  let gtag: jest.Mock;
+
+  beforeEach(() => {
+    fetchMock = jest.fn();
+    global.fetch = fetchMock as unknown as typeof fetch;
+    window.localStorage.clear();
+    gtag = jest.fn();
+    (window as unknown as { gtag?: jest.Mock }).gtag = gtag;
+  });
+
+  afterEach(() => {
+    delete (window as unknown as { gtag?: unknown }).gtag;
+  });
+
+  it('fires no GA4 events on a successful deletion request', async () => {
+    fetchMock.mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({ ok: true }) });
+    render(<DeletionForm {...baseProps} />);
+    fillValidForm();
+    fireEvent.submit(document.querySelector('form')!);
+
+    expect(await screen.findByText('Request Received')).toBeInTheDocument();
+    expect(gtag).not.toHaveBeenCalled();
+  });
+});
+
 describe('DeletionForm', () => {
   let fetchMock: jest.Mock;
 

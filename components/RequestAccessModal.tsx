@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useEffect } from 'react';
+import { trackFormSubmit, trackConversion } from './GoogleAnalytics';
 
 const FUNCTIONS_URL = 'https://us-central1-school-connect-enterprise.cloudfunctions.net/requestAccess';
 
@@ -43,6 +44,10 @@ export default function RequestAccessModal({
         setStatus('error');
       } else {
         setStatus('success');
+        // [SAGE C1] Success-path-only GA4 lead events (spec §7): every fired
+        // event = a captured lead; nothing fires on a failed submit.
+        trackFormSubmit(`request_access_${variant}`);
+        trackConversion(`request_access_${variant}`);
       }
     } catch {
       setErrorMsg('Network error. Please check your connection and try again.');

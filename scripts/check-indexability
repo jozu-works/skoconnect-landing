@@ -1,0 +1,363 @@
+#!/usr/bin/env python3
+"""SSR indexability gate — binding spec 2026-12-12 §4/§7 (guardrail t_5ded2904).
+
+Modes:
+  --url BASE_URL   live / post-deploy: fetch sitemap.xml, crawl every <loc>
+                   plus linked public routes, run the soft-404 negative probe
+                   (/__gate_probe_<rand> must not 200-with-indexable-content).
+  --build OUT_DIR  build-time: validate the static export against
+                   public/sitemap.xml (no HTTP) — every <loc> must exist as a
+                   generated HTML file with title + content, no noindex route
+                   listed, out/404.html present, no catch-all rewrite in
+                   firebase.json.
+
+Both modes: nonzero exit on any failure, human-readable table on stdout,
+machine-readable JSON via --json PATH. Zero runtime dependencies (stdlib).
+
+Catches the #215 soft-404 class (catch-all rewrite, commit cbc9b89) and the
+sitemap/reality drift class (stale local sitemap listing 7 nonexistent routes).
+"""
+
+import argparse
+import json
+import random
+import re
+import sys
+import urllib.error
+import urllib.request
+from pathlib import Path
+from urllib.parse import urljoin, urlparse
+
+MIN_WORDS = 50
+USER_AGENT = "Mozilla/5.0 (compatible; skoconnect-indexability-gate/1.0)"
+
+TITLE_RE = re.compile(r"<title[^>]*>(.*?)</title>", re.S | re.I)
+H1_RE = re.compile(r"<h1[^>]*>(.*?)</h1>", re.S | re.I)
+META_RE = re.compile(r"<meta\b[^>]*>", re.I)
+STRIP_RE = re.compile(r"<script\b.*?</script>|<style\b.*?</style>|<[^>]+>", re.S | re.I)
+HREF_RE = re.compile(r'<a\b[^>]*\bhref=["\']([^"\'#]+)["\']', re.I)
+
+# Skip asset/asset-like and non-page hrefs when crawling linked routes.
+NON_PAGE_SUFFIXES = (
+    ".xml", ".txt", ".png", ".jpg", ".jpeg", ".webp", ".svg", ".ico",
+    ".json", ".js", ".css", ".pdf", ".zip", ".mp4", ".webmanifest",
+)
+SKIP_PREFIXES = ("/_next/", "/static/", "/api/", "/admin/", "mailto:", "tel:")
+
+
+def is_noindex(html: str) -> bool:
+    """True if any <meta name=robots ...> tag carries noindex (attr order agnostic)."""
+    for tag in META_RE.findall(html):
+        if re.search(r'name=["\']robots["\']', tag, re.I) and "noindex" in tag.lower():
+            return True
+    return False
+
+
+def get_title(html: str):
+    m = TITLE_RE.search(html)
+    return re.sub(r"\s+", " ", m.group(1)).strip() if m else None
+
+
+def get_h1(html: str):
+    m = H1_RE.search(html)
+    return re.sub(r"\s+", " ", m.group(1)).strip()[:60] if m else None
+
+
+def visible_words(html: str) -> int:
+    text = STRIP_RE.sub(" ", html)
+    return len(text.split())
+
+
+def route_facts(html: str) -> dict:
+    return {
+        "title": get_title(html),
+        "h1": get_h1(html),
+        "words": visible_words(html),
+        "noindex": is_noindex(html),
+    }
+
+
+def parse_sitemap_locs(xml: str):
+    return re.findall(r"<loc>\s*(.*?)\s*</loc>", xml, re.S)
+
+
+# ponytail: tiny hand parser, not xml.etree — sitemap is a flat <loc> list and
+# ElementTree adds namespace handling for nothing. Swap in if sitemap grows
+# sitemapindex/nested structures.
+
+
+def fetch(url: str):
+    req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
+    try:
+        with urllib.request.urlopen(req, timeout=30) as r:
+            return r.status, r.read().decode("utf-8", "replace"), r.geturl()
+    except urllib.error.HTTPError as e:
+        return e.code, e.read().decode("utf-8", "replace") if e.fp else "", url
+    except Exception as e:  # network/DNS/TLS — a fetch failure is a route failure
+        return None, f"{type(e).__name__}: {e}", url
+
+
+class Gate:
+    def __init__(self, mode: str, base: str):
+        self.mode = mode
+        self.base = base
+        self.rows = []
+        self.failures = []
+
+    def fail(self, route: str, msg: str):
+        self.failures.append(f"{route}: {msg}")
+
+    def row(self, route: str, status, nbytes: int, facts: dict, note: str):
+        self.rows.append({
+            "route": route, "status": status, "bytes": nbytes,
+            "title": facts["title"], "h1": facts["h1"],
+            "words": facts["words"], "noindex": facts["noindex"], "note": note,
+        })
+
+    # ---------- shared per-route assertions (spec §4 gate-pass) ----------
+    def assert_route(self, route: str, status, nbytes: int, html: str):
+        """Indexable route: 200, title, >=50 words visible in raw HTML (no JS)."""
+        facts = route_facts(html)
+        note = []
+        if status != 200:
+            note.append(f"HTTP {status}")
+            self.fail(route, f"expected HTTP 200, got {status}")
+        if facts["noindex"]:
+            note.append("NOINDEX")
+        if not facts["title"]:
+            note.append("title MISSING")
+            self.fail(route, "missing <title> in raw HTML")
+        if facts["words"] < MIN_WORDS:
+            note.append(f"words {facts['words']}<{MIN_WORDS} (JS shell?)")
+            self.fail(route, f"only {facts['words']} visible words in raw HTML (<{MIN_WORDS})")
+        self.row(route, status, nbytes, facts, "; ".join(note))
+        return facts
+
+    def assert_sitemap_entries(self, locs, route_html_facts: dict):
+        """Sitemap integrity: no noindex route listed; titles unique per route."""
+        for loc in locs:
+            facts = route_html_facts.get(loc)
+            if facts and facts["noindex"]:
+                self.fail(loc, "NOINDEX route listed in sitemap.xml (spec §4/F2)")
+        titles = {}
+        for loc, facts in route_html_facts.items():
+            if facts and not facts["noindex"] and facts["title"]:
+                if facts["title"] in titles:
+                    self.fail(loc, f"title not unique (shared with {titles[facts['title']]})")
+                else:
+                    titles[facts["title"]] = loc
+
+    def report(self, json_path=None) -> int:
+        print(f"\nindexability gate — mode={self.mode} base={self.base}")
+        hdr = f"{'route':<46} {'status':<8} {'bytes':<8} {'words':<7} title | h1 | notes"
+        print(hdr)
+        print("-" * len(hdr))
+        for r in self.rows:
+            print(f"{r['route']:<46} {str(r['status']):<8} {r['bytes']:<8} "
+                  f"{r['words']:<7} {(r['title'] or 'MISSING')[:40]} | {(r['h1'] or '-')[:40]} | {r['note']}")
+        for r in self.failures:
+            print(f"FAIL {r}")
+        print(f"{'PASS' if not self.failures else 'FAIL'} — {len(self.rows)} routes checked, "
+              f"{len(self.failures)} failure(s)")
+        if json_path:
+            Path(json_path).write_text(json.dumps({
+                "mode": self.mode, "base": self.base, "ok": not self.failures,
+                "routes": self.rows, "failures": self.failures,
+            }, indent=2))
+        return 1 if self.failures else 0
+
+
+# ------------------------------ live mode ------------------------------
+
+def parse_robots_disallows(txt: str):
+    """Disallow rules for User-agent: * (spec A3 — indexable routes must not be disallowed)."""
+    disallows, agent = [], None
+    for line in txt.splitlines():
+        line = line.split("#", 1)[0].strip()
+        if not line:
+            continue
+        key, _, val = line.partition(":")
+        key, val = key.strip().lower(), val.strip()
+        if key == "user-agent":
+            agent = val
+        elif key == "disallow" and agent == "*":
+            disallows.append(val)
+    return disallows
+
+
+def path_disallowed(path: str, disallows) -> bool:
+    for d in disallows:
+        if d in ("", "/") or path == d or path.startswith(d):
+            return True
+    return False
+
+
+def run_live(base_url: str, gate: Gate):
+    base_url = base_url.rstrip("/") + "/"
+
+    # robots.txt must resolve and not disallow sitemap routes.
+    st, robots_txt, _ = fetch(urljoin(base_url, "robots.txt"))
+    disallows = parse_robots_disallows(robots_txt) if st == 200 else []
+    if st != 200:
+        gate.fail("/robots.txt", f"expected HTTP 200, got {st}")
+    gate.row("/robots.txt", st, len(robots_txt.encode()),
+             {"title": None, "h1": None, "words": 0, "noindex": False},
+             f"{len(disallows)} disallow rules" + ("" if st == 200 else "; HTTP ERROR"))
+
+    # Sitemap.
+    sitemap_url = urljoin(base_url, "sitemap.xml")
+    st, xml, _ = fetch(sitemap_url)
+    locs = parse_sitemap_locs(xml) if st == 200 and "<urlset" in xml else []
+    if st != 200 or not locs:
+        gate.fail("/sitemap.xml", f"unreachable or unparseable (HTTP {st}, {len(locs)} locs)")
+        return
+    gate.row("/sitemap.xml", st, len(xml.encode()),
+             {"title": None, "h1": None, "words": 0, "noindex": False},
+             f"{len(locs)} <loc> entries")
+
+    # Every sitemap loc: gate-pass assertions (spec §4) on raw HTML.
+    facts_by_loc = {}
+    linked = set()
+    for loc in locs:
+        st, html, _ = fetch(loc)
+        facts = route_facts(html) if st == 200 else {"title": None, "h1": None, "words": 0, "noindex": False}
+        facts_by_loc[loc] = facts
+        gate.assert_route(loc, st, len(html.encode()), html)
+        for href in HREF_RE.findall(html):
+            url = urljoin(loc, href)
+            p = urlparse(url)
+            if p.scheme in ("http", "https") and p.netloc == urlparse(base_url).netloc:
+                linked.add((p.path or "/", p.query))
+
+    # Sitemap integrity: no noindex listed, unique titles.
+    gate.assert_sitemap_entries(locs, facts_by_loc)
+
+    # Linked public routes not in sitemap: an indexable one is a sitemap gap.
+    sitemap_paths = {urlparse(l).path for l in locs}
+    for path, _ in sorted(linked):
+        if path in sitemap_paths:
+            continue
+        if path.lower().endswith(NON_PAGE_SUFFIXES) or path.startswith(SKIP_PREFIXES):
+            continue
+        if path_disallowed(path, disallows):
+            continue
+        url = urljoin(base_url, path.lstrip("/"))
+        st, html, _ = fetch(url)
+        if st != 200:
+            continue  # broken link class — not this gate's contract
+        facts = route_facts(html)
+        if facts["noindex"]:
+            gate.row(path, st, len(html.encode()), facts, "linked; NOINDEX (ok, excluded)")
+            continue
+        gate.fail(path, "live-linked indexable route absent from sitemap.xml (spec §4)")
+        gate.row(path, st, len(html.encode()), facts, "linked; NOT in sitemap")
+
+    # Negative probe (SAGE C3): garbage URL must not 200-with-indexable-content.
+    probe = f"/__gate_probe_{random.randrange(1 << 40):x}"
+    st, html, _ = fetch(urljoin(base_url, probe))
+    soft404 = st == 200 and not is_noindex(html) and get_title(html) and visible_words(html) >= MIN_WORDS
+    gate.row(probe, st, len(html.encode()) if st == 200 else 0,
+             route_facts(html) if st == 200 else {"title": None, "h1": None, "words": 0, "noindex": False},
+             "negative probe — " + ("SOFT-404 (200 + indexable content)" if soft404 else "ok"))
+    if soft404:
+        gate.fail(probe, "garbage URL returns 200 with indexable content (catch-all/soft-404, #215 class)")
+
+
+# ---------------------------- build-time mode ----------------------------
+
+CATCHALL_REWRITE_SOURCES = {"**", "/", "**/*"}
+
+
+def export_file_for(out_dir: Path, path: str):
+    """Static-export file candidates for a route path (cleanUrls: /enroll -> out/enroll.html)."""
+    path = path.strip("/")
+    if not path:
+        return [out_dir / "index.html"]
+    return [
+        out_dir / f"{path}.html",
+        out_dir / path / "index.html",
+        out_dir / path,
+    ]
+
+
+def run_build(out_dir: Path, sitemap_path: Path, config_path: Path, gate: Gate):
+    if not out_dir.is_dir():
+        gate.fail(str(out_dir), "export directory missing — did `npm run build` run?")
+        return
+    xml = sitemap_path.read_text() if sitemap_path.exists() else ""
+    locs = parse_sitemap_locs(xml)
+    if not locs:
+        gate.fail(str(sitemap_path), "missing or contains no <loc> entries")
+        return
+    gate.row(str(sitemap_path), 200, len(xml.encode()),
+             {"title": None, "h1": None, "words": 0, "noindex": False},
+             f"{len(locs)} <loc> entries")
+
+    facts_by_loc = {}
+    for loc in locs:
+        path = urlparse(loc).path
+        candidates = export_file_for(out_dir, path)
+        f = next((c for c in candidates if c.is_file()), None)
+        if f is None:
+            gate.row(path, 404, 0, {"title": None, "h1": None, "words": 0, "noindex": False},
+                     "no exported HTML file (sitemap/reality drift)")
+            gate.fail(loc, f"no file in {out_dir} for sitemap route ({path} -> "
+                           f"{', '.join(str(c) for c in candidates)})")
+            continue
+        html = f.read_text(errors="replace")
+        facts = route_facts(html)
+        facts_by_loc[loc] = facts
+        gate.assert_route(loc, 200, len(html.encode()), html)
+
+    gate.assert_sitemap_entries(locs, facts_by_loc)
+
+    # Negative probe, build-time (SAGE C3): real 404 page + no catch-all rewrite.
+    f404 = out_dir / "404.html"
+    has404 = f404.is_file()
+    note = "out/404.html present" if has404 else "out/404.html MISSING"
+    if has404:
+        html = f404.read_text(errors="replace")
+        facts = route_facts(html)
+        gate.row("/404", 200, len(html.encode()), facts, "not-found export")
+        if not facts["title"]:
+            gate.fail("/404.html", "404 page has no <title> — not a real 404 page")
+    else:
+        gate.row("/404", 404, 0, {"title": None, "h1": None, "words": 0, "noindex": False}, note)
+        gate.fail("out/404.html", "static export lacks a 404 page (spec §7 C3)")
+
+    rewrites = []
+    if config_path.exists():
+        try:
+            rewrites = json.loads(config_path.read_text()).get("hosting", {}).get("rewrites", []) or []
+        except json.JSONDecodeError as e:
+            gate.fail(str(config_path), f"unparseable JSON: {e}")
+    catchall = [r for r in rewrites if str(r.get("source", "")).strip() in CATCHALL_REWRITE_SOURCES]
+    gate.row("(hosting rewrites)", 200, len(rewrites),
+             {"title": None, "h1": None, "words": 0, "noindex": False},
+             f"{len(rewrites)} rewrite(s); catch-all: {', '.join(r['source'] for r in catchall) or 'none'}")
+    for r in catchall:
+        gate.fail(f"firebase.json rewrite {r.get('source')}",
+                  "catch-all rewrite serves content to nonexistent paths (soft-404, #215 class)")
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    mode = ap.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--url", help="live/post-deploy base URL, e.g. https://skoconnect.com")
+    mode.add_argument("--build", help="build-time: path to the static export dir (out/)")
+    ap.add_argument("--sitemap", default="public/sitemap.xml", help="sitemap path (build-time mode)")
+    ap.add_argument("--config", default="firebase.json", help="hosting config path (build-time mode)")
+    ap.add_argument("--json", help="write machine-readable results to this path")
+    args = ap.parse_args()
+
+    if args.url:
+        gate = Gate("live", args.url)
+        run_live(args.url, gate)
+    else:
+        gate = Gate("build", args.build)
+        run_build(Path(args.build), Path(args.sitemap), Path(args.config), gate)
+    sys.exit(gate.report(args.json))
+
+
+if __name__ == "__main__":
+    main()

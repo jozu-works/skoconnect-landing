@@ -9,6 +9,7 @@
  */
 
 import { useEffect, useRef, useState } from 'react';
+import { trackFormSubmit, trackConversion } from './GoogleAnalytics';
 
 const FUNCTIONS_URL =
   'https://us-central1-school-connect-enterprise.cloudfunctions.net/requestAccess';
@@ -107,6 +108,10 @@ export default function WalkthroughModal({ onClose }: { onClose: () => void }) {
       const data = await res.json();
       if (!res.ok) throw new Error(data?.error || `Request failed (${res.status})`);
       setStatus('success');
+      // [SAGE C1] Success-path-only GA4 lead events (spec §7): every fired
+      // event = a captured lead; nothing fires on a failed submit.
+      trackFormSubmit('walkthrough_request');
+      trackConversion('walkthrough_request');
     } catch (err) {
       setStatus('error');
       setErrorMsg(

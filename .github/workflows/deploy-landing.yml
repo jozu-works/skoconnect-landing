@@ -9,6 +9,7 @@ on:
       - 'app/**'
       - 'components/**'
       - 'public/**'
+      - 'scripts/**'
       - 'package.json'
       - 'firebase.json'
       - '.github/workflows/deploy-landing.yml'
@@ -19,6 +20,7 @@ on:
       - 'app/**'
       - 'components/**'
       - 'public/**'
+      - 'scripts/**'
       - 'package.json'
       - 'firebase.json'
       - '.github/workflows/deploy-landing.yml'
@@ -56,6 +58,19 @@ jobs:
         env:
           NEXT_PUBLIC_GA4_ID: ${{ secrets.NEXT_PUBLIC_GA4_ID }}
 
+      # SSR indexability gate (spec 2026-12-12 §7, guardrail t_5ded2904):
+      # build-time mode — every sitemap <loc> must exist as a generated HTML
+      # file with title + >=50 words, no noindex route listed, out/404.html
+      # present, no catch-all rewrite. Catches sitemap/reality drift (#215
+      # soft-404 class, commit cbc9b89) before it deploys.
+      - name: Indexability gate (build-time)
+        run: python3 scripts/check-indexability --build out
+
+      # Prove the gate provably blocks (AC2 empty-HTML fixture + AC7 soft-404
+      # fixtures): the self-test fails if any negative fixture passes the gate.
+      - name: Indexability gate self-test
+        run: python3 scripts/test-check-indexability
+
   deploy:
     name: Deploy to Firebase Hosting
     needs: build-verify
@@ -87,6 +102,12 @@ jobs:
         env:
           GOOGLE_APPLICATION_CREDENTIALS: /tmp/gcp-sa-key.json
         run: npx firebase-tools deploy --only hosting:skoconnect --project school-connect-enterprise --non-interactive
+
+      # Post-deploy indexability gate (spec §7): run the live-URL check
+      # against the deployed site. A de-indexing regression (soft-404,
+      # JS-shell route, sitemap drift) fails the deploy job visibly.
+      - name: Indexability gate (post-deploy, live)
+        run: python3 scripts/check-indexability --url https://skoconnect.com
 
       - name: Cleanup credentials
         if: always()
