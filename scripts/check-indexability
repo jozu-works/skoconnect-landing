@@ -195,7 +195,9 @@ def path_disallowed(path: str, disallows) -> bool:
 def run_live(base_url: str, gate: Gate):
     base_url = base_url.rstrip("/") + "/"
 
-    # robots.txt must resolve and not disallow sitemap routes.
+    # robots.txt must resolve and not disallow sitemap routes (spec §4 sitemap
+    # integrity + A3; binding — a live 404 here means the export's
+    # public/robots.txt isn't being served, which is a hosting misconfig).
     st, robots_txt, _ = fetch(urljoin(base_url, "robots.txt"))
     disallows = parse_robots_disallows(robots_txt) if st == 200 else []
     if st != 200:
