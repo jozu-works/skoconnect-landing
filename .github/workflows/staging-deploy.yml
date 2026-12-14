@@ -34,7 +34,7 @@ jobs:
     name: Build
     runs-on: arc-runners-landing
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
 
       - uses: actions/setup-node@v5
         with:
@@ -55,7 +55,7 @@ jobs:
     if: github.ref == 'refs/heads/develop' && github.event_name != 'pull_request'
     runs-on: arc-runners-landing
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
 
       - uses: actions/setup-node@v5
         with:
