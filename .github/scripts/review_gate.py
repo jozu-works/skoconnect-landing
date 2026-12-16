@@ -75,8 +75,7 @@ CALL_TIMEOUT_BRIDGE = 1200.0
 # Checked at file boundaries, before every reviewer lane attempt, and before
 # every chunk; the worst overshoot past the deadline is one in-flight call
 # (~CALL_TIMEOUT), so the job stays inside the 45-min budget. Default 2400s
-# leaves ~5min for verdict posting and check attribution. Overridable for
-# tests.
+# leaves ~5min for verdict posting. Overridable for tests.
 DEADLINE_SECONDS = (float(os.environ["REVIEW_GATE_DEADLINE_SECONDS"])
                     if os.environ.get("REVIEW_GATE_DEADLINE_SECONDS") else 2400.0)
 
@@ -468,24 +467,13 @@ def comment(repo, pr, token, body):
         with urllib.request.urlopen(req, timeout=30) as resp:
             print("comment posted:", resp.status)
     except urllib.error.HTTPError as exc:
-        # Same diagnostics as the check-run path: the verdict text is in this
-        # body, so log why it failed before failing closed.
+        # The verdict text lives in this comment body, so log why the POST
+        # failed before failing closed.
         _log_http_error(f"comment POST /repos/{repo}/issues/{pr}/comments", exc)
         raise
     except urllib.error.URLError as exc:
         print(f"comment POST failed (no HTTP response): {exc}", flush=True)
         raise
-
-# Retry schedule for the check-run write: 5s/15s/45s exponential backoff,
-# overridden by a Retry-After header when GitHub sends one (capped so a
-# hostile value cannot stall the job past its timeout budget).
-RETRY_DELAYS = (5, 15, 45)
-RETRY_AFTER_CAP = 300
-# Retry these statuses; a deterministic 403 still retries (cheap, and each
-# attempt logs the sanitized body that settles permission vs rate-limit),
-# while 4xx like 422 (bad SHA) fail on the first attempt.
-RETRYABLE_STATUSES = {403, 429}
-
 
 def _sanitize(text, limit=500):
     """Strip anything resembling a credential before it reaches the job log."""
@@ -517,140 +505,6 @@ def _log_http_error(context, exc):
         body = "<body unreadable>"
     print(f"{context}: response body: {_sanitize(body)}", flush=True)
 
-
-def _retry_delay(exc, attempt):
-    headers = getattr(exc, "headers", None)
-    raw = headers.get("retry-after") if headers else None
-    if raw:
-        try:
-            return min(max(int(float(raw)), 0), RETRY_AFTER_CAP)
-        except ValueError:
-            pass
-    return RETRY_DELAYS[min(attempt, len(RETRY_DELAYS) - 1)]
-
-CHECK_NAME = "AI review gate"  # jozu-ops promote_runner (E6) matches this exact name; do NOT rename
-
-
-def _find_job_check_id(repo, run_id, token):
-    """Return the id of the pull_request_target job's own 'AI review gate'
-    check run via the workflow-run jobs API, or None if there is none.
-    #418 follow-up: a commit-API lookup on the head SHA finds nothing — the
-    job's check run attaches to the PR HEAD SHA only at job completion. The
-    check-run id equals the job id (verified empirically), and GITHUB_TOKEN
-    MAY PATCH it even though a same-name POST create 403s ('Resource not
-    accessible by integration')."""
-    url = f"{API}/repos/{repo}/actions/runs/{run_id}/jobs?filter=latest&per_page=100"
-    req = urllib.request.Request(
-        url, method="GET",
-        headers={"Authorization": f"Bearer {token}",
-                 "Accept": "application/vnd.github+json"})
-    with urllib.request.urlopen(req, timeout=30) as resp:
-        data = json.load(resp)
-    matches = [j for j in data.get("jobs", []) if j.get("name") == CHECK_NAME]
-    if not matches:
-        return None
-    latest = max(matches, key=lambda j: j.get("started_at") or "")
-    return latest.get("id")
-
-
-def _check_request(repo, path, token, payload, method, context):
-    """Send the verdict write (PATCH or POST) with the shared retry schedule."""
-    url = f"{API}/repos/{repo}/{path}"
-    for attempt in range(len(RETRY_DELAYS) + 1):
-        req = urllib.request.Request(
-            url,
-            data=json.dumps(payload).encode(), method=method,
-            headers={"Authorization": f"Bearer {token}",
-                     "Accept": "application/vnd.github+json",
-                     "Content-Type": "application/json"})
-        try:
-            with urllib.request.urlopen(req, timeout=30) as resp:
-                print(f"{context} {method} /{path}: {resp.status}", flush=True)
-                return
-        except urllib.error.HTTPError as exc:
-            _log_http_error(f"check-run {method} /{path}", exc)
-            if exc.code not in RETRYABLE_STATUSES and exc.code < 500:
-                raise
-            if attempt >= len(RETRY_DELAYS):
-                raise
-            delay = _retry_delay(exc, attempt)
-            print(f"check-run {method}: retry {attempt + 2}/{len(RETRY_DELAYS) + 1} "
-                  f"in {delay}s", flush=True)
-            time.sleep(delay)
-        except urllib.error.URLError as exc:
-            print(f"check-run {method} failed (no HTTP response): {exc}", flush=True)
-            raise
-
-
-def _post_check(repo, sha, token, payload, run_id):
-    """Verdict channel = the pull_request_target job's OWN check run.
-
-    Primary: discover it via the jobs API (GITHUB_RUN_ID) and PATCH it to the
-    verdict — GITHUB_TOKEN cannot POST-create a colliding check name since
-    ~2026-11-01, but may update the job's own check run. PATCH failure is
-    BEST-EFFORT by design: the job's exit code always matches the verdict and
-    the job check attaches to the PR head SHA at completion, so PASS + exit 0
-    turns it green and FAIL + exit 1 turns it red regardless of API success.
-    Dead-man fallback (should never happen): only when the jobs-API lookup
-    cannot find the job, POST-create on the HEAD SHA with retries — also
-    BEST-EFFORT as of 2026-11-01 (GitHub rejects both the lookup and the
-    POST for this token); the exit code is the verdict channel of last
-    resort. Never post on the base SHA, which branch protection cannot
-    match and would fake a green gate (#410 re-review)."""
-    try:
-        job_id = _find_job_check_id(repo, run_id, token)
-    except urllib.error.HTTPError as exc:
-        _log_http_error("jobs-API lookup GET", exc)
-        job_id = None  # lookup failed → dead-man POST fallback
-    except urllib.error.URLError as exc:
-        print(f"jobs-API lookup failed (no HTTP response): {exc}", flush=True)
-        job_id = None
-    if job_id is None:
-        print("verdict: created check-run (dead-man POST fallback — jobs-API "
-              "lookup found no job check run)", flush=True)
-        try:
-            _check_request(repo, "check-runs", token, {**payload, "head_sha": sha},
-                           "POST", "check-run POST")
-        except Exception as exc:
-            # Best-effort, deliberately: the job's exit code IS the verdict
-            # (PASS → 0 / FAIL → 1) and the job's own check run attaches to
-            # the PR head SHA at completion (verified live 2026-11-01), so
-            # the gate holds even when every checks/actions API channel is
-            # rejected. Never raise on PASS — a green job must stay green.
-            print(f"dead-man POST failed; verdict carried by job exit "
-                  f"code: {exc}", flush=True)
-        return
-    print(f"verdict channel: job check run (PATCH {job_id})", flush=True)
-    # PATCH accepts name/status/conclusion/output but not head_sha — the run
-    # already carries the PR head SHA once the job completes.
-    patch_payload = {k: v for k, v in payload.items() if k != "head_sha"}
-    try:
-        _check_request(repo, f"check-runs/{job_id}", token, patch_payload,
-                       "PATCH", "check-run PATCH")
-        print(f"verdict: PATCHed job check-run {job_id}", flush=True)
-    except Exception as exc:
-        # Fail-open ONLY here, deliberately: the exit code carries the verdict
-        # (PASS → 0 / FAIL → 1) and the job check goes green/red with it.
-        print(f"PATCH failed; verdict carried by job exit code: {exc}", flush=True)
-
-
-def create_check(repo, head, token, verdict, summary, run_id):
-    """#410: publish the verdict on the PR HEAD SHA. Name is matched by
-    jozu-ops promote_runner (E6); keep it stable. Primary channel is the
-    pull_request_target job's own check run, PATCHed via the jobs API (see
-    _post_check); POST create survives only as the dead-man fallback when the
-    lookup cannot find the job. Fork PRs: the head commit is reachable from
-    the BASE repo (GitHub serves PR head SHAs via refs/pull/N/head), so the
-    Checks API accepts it. If the head SHA is still rejected on the fallback
-    POST, RAISE: the workflow run fails red on the PR — never post the check
-    on the base SHA (#410 re-review)."""
-    payload = {
-        "name": CHECK_NAME,
-        "status": "completed",
-        "conclusion": "success" if verdict == "PASS" else "failure",
-        "output": {"title": f"AI Review Gate — {verdict}", "summary": summary},
-    }
-    _post_check(repo, head, token, payload, run_id)
 
 def split_diff(diff, limit=38000):
     """Bound reviewer input without cutting a diff line or losing hunk context.
@@ -885,13 +739,15 @@ def run(base, head, repo, pr, token, ocr_engine="down", ocr_findings_json=None, 
     try:
         comment(repo, pr, token, "\n".join(lines))
     except Exception as exc:
-        # The comment is advisory; the verdict channels are the job's check
-        # run (PATCHed via the jobs API) and the exit code — both kept from
-        # this repo's previous, in-repo-verified gate machinery.
-        print(f"comment failed; verdict carried by check/exit code: {exc}", flush=True)
-    create_check(repo, head, token, verdict,
-                 f"{verdict}: {len(findings)} findings ({breakdown}), {len(errors)} error(s). "
-                 f"Reviewed head SHA {head}.", run_id)
+        # The comment is advisory; the verdict channel is the job exit code
+        # (PASS → 0 / FAIL → 1), which turns this job's own Actions check
+        # run green/red at completion.
+        print(f"comment failed; verdict carried by job exit code: {exc}", flush=True)
+    # Check-run PATCH verdict channel removed (jozu-ops#331 follow-up):
+    # GitHub's Feb-2025 change 403s REST PATCHes of Actions-created check
+    # runs, so the channel was dead — ~70s of retries and 4 spurious 403
+    # log blocks per gate run. Exit code + PR comment are the verdict
+    # surfaces; the job's own Actions check run follows the exit code.
     print(f"{verdict}: {len(findings)} findings, {len(errors)} errors")
     return verdict == "PASS"
 
@@ -903,8 +759,7 @@ if __name__ == "__main__":
         success = run(sys.argv[1], sys.argv[2], os.environ["GITHUB_REPOSITORY"],
                       os.environ["PR_NUMBER"], os.environ["GH_TOKEN"],
                       ocr_engine=os.environ.get("OCR_ENGINE_STATUS", "down"),
-                      ocr_findings_json=os.environ.get(OCR_FINDINGS_JSON_ENV) or None,
-                      run_id=os.environ["GITHUB_RUN_ID"])
+                      ocr_findings_json=os.environ.get(OCR_FINDINGS_JSON_ENV) or None)
     except Exception as exc:
         sys.exit(f"FAIL: reviewer gate could not post PR verdict: {exc}")
     sys.exit(0 if success else 1)

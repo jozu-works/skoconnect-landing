@@ -1,0 +1,205 @@
+#!/usr/bin/env python3
+"""Self-test for scripts/check-indexability — zero-dep (unittest + http.server).
+
+Proves the gate provably BLOCKS (spec §8 AC2 + AC7):
+  - AC2: a deliberately empty-HTML (JS-shell) fixture FAILS build-time mode.
+  - AC7a: a garbage URL that 200s with indexable content (soft-404/catch-all)
+          FAILS live mode — the #215 class.
+  - AC7b: out/ lacking a 404 page, or a catch-all rewrite in firebase.json,
+          FAILS build-time mode.
+  - Plus: sitemap/reality drift (loc with no exported file) and
+          noindex-in-sitemap (F2 class) FAIL.
+Run: python3 scripts/test-check-indexability
+"""
+
+import json
+import subprocess
+import sys
+import tempfile
+import threading
+import unittest
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+SCRIPT = Path(__file__).parent / "check-indexability"
+
+GOOD_PAGE = """<!DOCTYPE html><html><head><title>{title}</title></head>
+<body><h1>{h1}</h1><p>{text}</p></body></html>"""
+WORDS_60 = " ".join(f"word{i}" for i in range(60))
+
+SITEMAP = """<?xml version="1.0"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+  <url><loc>http://127.0.0.1:{port}/</loc></url>
+  <url><loc>http://127.0.0.1:{port}/enroll</loc></url>
+</urlset>"""
+
+ROBOTS = "User-agent: *\nAllow: /\nSitemap: http://127.0.0.1:{port}/sitemap.xml"
+NOINDEX_PAGE = ('<html><head><title>d</title>'
+                '<meta name="robots" content="noindex, nofollow"></head>'
+                f'<body><h1>d</h1><p>{WORDS_60}</p></body></html>')
+EMPTY_SHELL = ('<html><head></head><body><div id="root"></div>'
+               '<script src="/_next/static/chunk.js"></script></body></html>')
+
+
+def build_fixture(out_files: dict, sitemap_locs=("/", "/enroll"), config=None, tmp=None):
+    """Materialize a repo-like tree: public/sitemap.xml + firebase.json + out/*."""
+    tmp = tmp or Path(tempfile.mkdtemp(prefix="gate-"))
+    (tmp / "public").mkdir(parents=True, exist_ok=True)
+    port = 0  # placeholder; build-time mode doesn't need a real host
+    locs = "".join(f"<url><loc>https://example.com{p}</loc></url>" for p in sitemap_locs)
+    (tmp / "public" / "sitemap.xml").write_text(
+        f'<?xml version="1.0"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">{locs}</urlset>')
+    if config is not None:
+        (tmp / "firebase.json").write_text(json.dumps({"hosting": config}))
+    for name, content in out_files.items():
+        f = tmp / "out" / name
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_text(content)
+    return tmp
+
+
+def run_build(tmp: Path):
+    return subprocess.run(
+        [sys.executable, str(SCRIPT), "--build", str(tmp / "out"),
+         "--sitemap", str(tmp / "public" / "sitemap.xml"),
+         "--config", str(tmp / "firebase.json")],
+        capture_output=True, text=True, timeout=60)
+
+
+def page(title, h1):
+    return GOOD_PAGE.format(title=title, h1=h1, text=WORDS_60)
+
+
+class GateHandler(BaseHTTPRequestHandler):
+    """Configurable fixture server: mode 'ok' (hard 404s) or 'catchall' (soft-404s)."""
+    mode = "ok"
+
+    def log_message(self, *a):
+        pass
+
+    def do_GET(self):
+        if self.path == "/robots.txt":
+            return self._send(200, ROBOTS.format(port=self.server.server_address[1]))
+        if self.path == "/sitemap.xml":
+            return self._send(200, SITEMAP.format(port=self.server.server_address[1]))
+        routes = {
+            "/": page("Home — SkoConnect", "SkoConnect"),
+            "/enroll": page("Enroll — SkoConnect", "Enroll"),
+            "/privacy": page("Privacy — SkoConnect", "Privacy"),
+            "/data-deletion": NOINDEX_PAGE,
+        }
+        if self.mode == "catchall":
+            return self._send(200, routes["/"])  # every path serves indexable content: #215 class
+        if self.path in routes:
+            return self._send(200, routes[self.path])
+        return self._send(404, "<html><head><title>404</title></head><body><h1>404</h1></body></html>")
+
+    def _send(self, code, body):
+        data = body.encode()
+        self.send_response(code)
+        self.send_header("Content-Type", "text/html")
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+
+def serve(mode):
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), GateHandler)
+    srv.RequestHandlerClass.mode = mode
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    return srv
+
+
+class BuildModeTests(unittest.TestCase):
+    def test_pass_on_clean_export(self):
+        tmp = build_fixture({
+            "index.html": page("Home — SkoConnect", "SkoConnect"),
+            "enroll.html": page("Enroll — SkoConnect", "Enroll"),
+            "404.html": page("404 — SkoConnect", "404"),
+        }, config={"target": "skoconnect", "public": "out"})
+        r = run_build(tmp)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+
+    def test_ac2_empty_html_shell_fails(self):
+        # AC2 (spec §8): a deliberately empty-HTML fixture must FAIL the build.
+        tmp = build_fixture({
+            "index.html": page("Home — SkoConnect", "SkoConnect"),
+            "enroll.html": EMPTY_SHELL,  # JS shell: no title, 0 visible words
+            "404.html": page("404 — SkoConnect", "404"),
+        }, config={"target": "skoconnect"})
+        r = run_build(tmp)
+        self.assertNotEqual(r.returncode, 0, "empty-HTML fixture must fail the gate")
+        self.assertIn("title", r.stdout)
+        self.assertIn("visible words", r.stdout)
+
+    def test_sitemap_reality_drift_fails(self):
+        tmp = build_fixture({
+            "index.html": page("Home — SkoConnect", "SkoConnect"),
+            # /enroll loc has no exported file (stale-sitemap drift class, F4)
+            "404.html": page("404 — SkoConnect", "404"),
+        }, config={})
+        r = run_build(tmp)
+        self.assertNotEqual(r.returncode, 0, "sitemap loc without export must fail")
+        self.assertIn("no file", r.stdout)
+
+    def test_noindex_in_sitemap_fails(self):
+        tmp = build_fixture({
+            "index.html": page("Home — SkoConnect", "SkoConnect"),
+            "enroll.html": page("Enroll — SkoConnect", "Enroll"),
+            "data-deletion.html": NOINDEX_PAGE,
+            "404.html": page("404 — SkoConnect", "404"),
+        }, sitemap_locs=("/", "/enroll", "/data-deletion"), config={})
+        r = run_build(tmp)
+        self.assertNotEqual(r.returncode, 0, "NOINDEX route listed in sitemap must fail (F2)")
+        self.assertIn("NOINDEX route listed", r.stdout)
+
+    def test_ac7b_missing_404_page_fails(self):
+        tmp = build_fixture({
+            "index.html": page("Home — SkoConnect", "SkoConnect"),
+            "enroll.html": page("Enroll — SkoConnect", "Enroll"),
+            # no out/404.html
+        }, config={})
+        r = run_build(tmp)
+        self.assertNotEqual(r.returncode, 0, "export without a 404 page must fail")
+        self.assertIn("404", r.stdout)
+
+    def test_ac7b_catchall_rewrite_fails(self):
+        tmp = build_fixture({
+            "index.html": page("Home — SkoConnect", "SkoConnect"),
+            "enroll.html": page("Enroll — SkoConnect", "Enroll"),
+            "404.html": page("404 — SkoConnect", "404"),
+        }, config={"rewrites": [{"source": "**", "destination": "/index.html"}]})
+        r = run_build(tmp)
+        self.assertNotEqual(r.returncode, 0, "catch-all rewrite must fail (soft-404 #215 class)")
+        self.assertIn("catch-all", r.stdout)
+
+
+class LiveModeTests(unittest.TestCase):
+    def test_pass_on_clean_site(self):
+        srv = serve("ok")
+        try:
+            base = f"http://127.0.0.1:{srv.server_address[1]}"
+            r = subprocess.run([sys.executable, str(SCRIPT), "--url", base],
+                               capture_output=True, text=True, timeout=60)
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        finally:
+            srv.shutdown()
+            srv.server_close()
+
+    def test_ac7a_catchall_200_on_garbage_fails(self):
+        # AC7a (spec §8): garbage URL 200s WITH indexable content -> FAIL.
+        srv = serve("catchall")
+        try:
+            base = f"http://127.0.0.1:{srv.server_address[1]}"
+            r = subprocess.run([sys.executable, str(SCRIPT), "--url", base],
+                               capture_output=True, text=True, timeout=60)
+            self.assertNotEqual(r.returncode, 0, "soft-404 catch-all must fail the live gate")
+            self.assertIn("__gate_probe_", r.stdout)
+            self.assertIn("soft-404", r.stdout.lower())
+        finally:
+            srv.shutdown()
+            srv.server_close()
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

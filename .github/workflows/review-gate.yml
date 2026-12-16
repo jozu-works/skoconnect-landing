@@ -230,8 +230,11 @@ jobs:
               raise SystemExit("findings list missing from Codex JSON — failing closed")
           severities = {"critical", "high", "medium", "low", "info"}
           comments = []
-          # The prompt includes the complete merge-base/head diff, not just
-          # files named by findings (clean verdicts have zero findings).
+          # files_reviewed must equal the TRUSTED changed-path count of the
+          # merge-base/head diff the prompt covers. Finding paths are empty
+          # on a clean verdict and can never define coverage: review_gate.py
+          # (#52) rejects any artifact whose files_reviewed does not match
+          # the changed paths it recomputes itself.
           changed = subprocess.check_output(
               ["git", "-C", os.path.join(out_dir, "wt"), "diff",
                "--name-only", "-z", os.environ["MERGE_BASE"], os.environ["HEAD_SHA"]]
@@ -368,7 +371,6 @@ jobs:
           PR_NUMBER: ${{ github.event.pull_request.number }}
           BASE_SHA: ${{ steps.base.outputs.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-          GITHUB_RUN_ID: ${{ github.run_id }}
           OCR_ENGINE_STATUS: ${{ steps.ocr.outcome == 'success' && 'primary' || 'down' }}
           OCR_FINDINGS_JSON: ${{ runner.temp }}/ocr-analysis/ocr-result.json
         run: python3 "$RUNNER_TEMP/review_gate.py" "$BASE_SHA" "$HEAD_SHA"

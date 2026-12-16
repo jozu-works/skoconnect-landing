@@ -9,6 +9,7 @@ on:
       - 'app/**'
       - 'components/**'
       - 'public/**'
+      - 'scripts/**'
       - 'package.json'
       - 'firebase.json'
       - '.github/workflows/deploy-landing.yml'
@@ -19,6 +20,7 @@ on:
       - 'app/**'
       - 'components/**'
       - 'public/**'
+      - 'scripts/**'
       - 'package.json'
       - 'firebase.json'
       - '.github/workflows/deploy-landing.yml'
@@ -56,6 +58,19 @@ jobs:
         env:
           NEXT_PUBLIC_GA4_ID: ${{ secrets.NEXT_PUBLIC_GA4_ID }}
 
+      # SSR indexability gate (spec 2026-12-12 §7, guardrail t_5ded2904):
+      # build-time mode — every sitemap <loc> must exist as a generated HTML
+      # file with title + >=50 words, no noindex route listed, out/404.html
+      # present, no catch-all rewrite. Catches sitemap/reality drift (#215
+      # soft-404 class, commit cbc9b89) before it deploys.
+      - name: Indexability gate (build-time)
+        run: python3 scripts/check-indexability --build out
+
+      # Prove the gate provably blocks (AC2 empty-HTML fixture + AC7 soft-404
+      # fixtures): the self-test fails if any negative fixture passes the gate.
+      - name: Indexability gate self-test
+        run: python3 scripts/test-check-indexability
+
   deploy:
     name: Deploy to Firebase Hosting
     needs: build-verify
@@ -87,6 +102,34 @@ jobs:
         env:
           GOOGLE_APPLICATION_CREDENTIALS: /tmp/gcp-sa-key.json
         run: npx firebase-tools deploy --only hosting:skoconnect --project school-connect-enterprise --non-interactive
+
+      # Post-deploy indexability gate (spec §7): run the live-URL check
+      # against the deployed site. A de-indexing regression (soft-404,
+      # JS-shell route, sitemap drift) fails the deploy job visibly.
+      - name: Indexability gate (post-deploy, live)
+        id: live_gate
+        run: python3 scripts/check-indexability --url https://skoconnect.com
+
+      # One retry before acting: a just-deployed route can 404 transiently
+      # while Hosting CDN propagation settles — don't revert a good deploy
+      # for a propagation blip.
+      - name: Retry live gate (CDN propagation grace)
+        id: live_gate_retry
+        if: always() && steps.live_gate.outcome == 'failure'
+        run: |
+          sleep 30
+          python3 scripts/check-indexability --url https://skoconnect.com
+
+      # OCR HIGH-finding remediation: a failed live gate must not leave the
+      # bad release serving traffic. Automated revert = spec §5-A5 rollback
+      # path (the 48h rule, executed in seconds). Runs ONLY when both gate
+      # attempts failed — never when the deploy step itself failed (then no
+      # new release is live and a rollback would revert to release -2).
+      - name: Rollback hosting release on gate failure
+        if: always() && steps.live_gate.outcome == 'failure' && steps.live_gate_retry.outcome == 'failure'
+        env:
+          GOOGLE_APPLICATION_CREDENTIALS: /tmp/gcp-sa-key.json
+        run: npx firebase-tools hosting:rollback --only hosting:skoconnect --project school-connect-enterprise --non-interactive
 
       - name: Cleanup credentials
         if: always()
