@@ -88,6 +88,66 @@ describe('WalkthroughModal — submission', () => {
   });
 });
 
+describe('WalkthroughModal — GA4 lead events (SAGE C1, spec §7 AC8)', () => {
+  let fetchMock: jest.Mock;
+  let gtag: jest.Mock;
+
+  beforeEach(() => {
+    fetchMock = jest.fn();
+    global.fetch = fetchMock as unknown as typeof fetch;
+    gtag = jest.fn();
+    (window as unknown as { gtag?: jest.Mock }).gtag = gtag;
+  });
+
+  afterEach(() => {
+    delete (window as unknown as { gtag?: unknown }).gtag;
+  });
+
+  it('fires form_submit + conversion with walkthrough_request on success', async () => {
+    fetchMock.mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({ ok: true }) });
+    render(<WalkthroughModal onClose={jest.fn()} />);
+    await fillAndSubmit();
+
+    expect(await screen.findByText('Request Submitted!')).toBeInTheDocument();
+
+    expect(gtag).toHaveBeenCalledWith('event', 'form_submit', {
+      event_category: 'form',
+      form_type: 'walkthrough_request',
+    });
+    expect(gtag).toHaveBeenCalledWith('event', 'conversion', {
+      event_category: 'conversion',
+      conversion_type: 'walkthrough_request',
+      value: 1,
+    });
+    expect(gtag).toHaveBeenCalledTimes(2);
+  });
+
+  it('fires nothing on a failed submit (non-OK response)', async () => {
+    fetchMock.mockResolvedValueOnce({
+      ok: false,
+      status: 500,
+      json: async () => ({ error: 'Backend exploded' }),
+    });
+    render(<WalkthroughModal onClose={jest.fn()} />);
+    await fillAndSubmit();
+
+    expect(await screen.findByText('Backend exploded')).toBeInTheDocument();
+    expect(screen.queryByText('Request Submitted!')).not.toBeInTheDocument();
+    expect(gtag).not.toHaveBeenCalled();
+  });
+
+  it('fires nothing when fetch rejects (network error)', async () => {
+    fetchMock.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+    render(<WalkthroughModal onClose={jest.fn()} />);
+    await fillAndSubmit();
+
+    expect(
+      await screen.findByText(/network error\. please check your connection/i),
+    ).toBeInTheDocument();
+    expect(gtag).not.toHaveBeenCalled();
+  });
+});
+
 describe('WalkthroughModal — a11y (focus trap, dialog semantics)', () => {
   beforeEach(() => {
     global.fetch = jest.fn() as unknown as typeof fetch;
