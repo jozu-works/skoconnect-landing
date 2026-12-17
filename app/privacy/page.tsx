@@ -400,8 +400,8 @@ export default function PrivacyPage() {
             30-day school notice below and a processor/data-protection
             addendum + AI-training carve-out request, both to be issued no
             later than <strong>November 14, 2026</strong> (authorization
-            decision point: notice date + 30 days, i.e. no later than
-            <strong> December 16, 2026</strong>; if authorization has not
+            decision point: notice date + 30 days, i.e. no later than{' '}
+            <strong>December 16, 2026</strong>; if authorization has not
             attached by then, the AgentMail flow will be suspended and the
             inbox migrated to an authorized provider by December 31, 2026 —
             see Section 9)
