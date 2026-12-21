@@ -17,4 +17,17 @@
     <loc>https://skoconnect.com/terms</loc>
     <lastmod>2026-11-25</lastmod>
   </url>
+  <!-- Blog (served by the WordPress blog surface at /blog/) -->
+  <url>
+    <loc>https://skoconnect.com/blog/</loc>
+    <lastmod>2026-12-21</lastmod>
+  </url>
+  <url>
+    <loc>https://skoconnect.com/blog/2026/12/hello-world/</loc>
+    <lastmod>2026-12-21</lastmod>
+  </url>
+  <url>
+    <loc>https://skoconnect.com/blog/skoenroll/</loc>
+    <lastmod>2026-12-21</lastmod>
+  </url>
 </urlset>
