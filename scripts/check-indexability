@@ -229,7 +229,21 @@ def run_live(base_url: str, gate: Gate):
         st, html, _ = fetch(loc)
         facts = route_facts(html) if st == 200 else {"title": None, "h1": None, "words": 0, "noindex": False}
         facts_by_loc[loc] = facts
-        gate.assert_route(loc, st, len(html.encode()), html)
+        path = urlparse(loc).path
+        if path.startswith(EXTERNAL_SURFACE_PREFIXES):
+            # WordPress surface (via blog-router Worker): assert reachable +
+            # indexable + titled, without this app's JS-shell word heuristic.
+            if st != 200:
+                gate.fail(loc, f"external surface route HTTP {st} (expected 200)")
+            elif facts["noindex"]:
+                gate.fail(loc, "NOINDEX route listed in sitemap.xml (spec §4/F2)")
+            elif not facts["title"]:
+                gate.fail(loc, "external surface route has no <title>")
+            else:
+                gate.row(loc, st, len(html.encode()), facts,
+                         "external surface (blog Worker) — 200/noindex/title only")
+        else:
+            gate.assert_route(loc, st, len(html.encode()), html)
         for href in HREF_RE.findall(html):
             url = urljoin(loc, href)
             p = urlparse(url)
