@@ -33,6 +33,6 @@
     "jest-environment-jsdom": "^29.7.0"
   },
   "engines": {
-    "node": ">=20.19.0"
+    "node": ">=22.18.0"
   }
 }
