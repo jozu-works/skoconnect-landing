@@ -15,7 +15,7 @@ declare global {
 
 export default function GoogleAnalytics() {
   useEffect(() => {
-    if (!GA_MEASUREMENT_ID || typeof window === 'undefined' || process.env.NODE_ENV !== 'production') {
+    if (!GA_MEASUREMENT_ID || globalThis.window === undefined || process.env.NODE_ENV !== 'production') {
       return;
     }
       // Load gtag.js
@@ -25,15 +25,15 @@ export default function GoogleAnalytics() {
       document.head.appendChild(script);
 
       // Initialize gtag
-      window.dataLayer = window.dataLayer || [];
-      window.gtag = function gtag() {
-        (window.dataLayer || []).push(arguments);
+      globalThis.window.dataLayer = globalThis.window.dataLayer || [];
+      globalThis.window.gtag = function gtag() {
+        (globalThis.window.dataLayer || []).push(arguments);
       };
 
-      window.gtag('js', new Date());
-      window.gtag('config', GA_MEASUREMENT_ID, {
+      globalThis.window.gtag('js', new Date());
+      globalThis.window.gtag('config', GA_MEASUREMENT_ID, {
         page_title: document.title,
-        page_path: window.location.pathname,
+        page_path: globalThis.window.location.pathname,
         send_page_view: true,
         custom_map: {
           dimension1: 'user_type',
@@ -49,9 +49,9 @@ export default function GoogleAnalytics() {
 
 // Event tracking helper functions
 export const trackEvent = (eventName: string, parameters?: object) => {
-  if (typeof window !== 'undefined' && 'gtag' in window) {
+  if (globalThis.window !== undefined && 'gtag' in globalThis.window) {
     // @ts-expect-error - gtag is defined externally
-    window.gtag('event', eventName, parameters);
+    globalThis.window.gtag('event', eventName, parameters);
   }
 };
 
@@ -91,9 +91,9 @@ export const trackConversion = (conversionType: string) => {
 
 // Track page views (for single-page apps)
 export const trackPageView = (pagePath: string, pageTitle?: string) => {
-  if (typeof window !== 'undefined' && 'gtag' in window) {
+  if (globalThis.window !== undefined && 'gtag' in globalThis.window) {
     // @ts-expect-error - gtag is defined externally
-    window.gtag('event', 'page_view', {
+    globalThis.window.gtag('event', 'page_view', {
       page_path: pagePath,
       page_title: pageTitle || document.title,
     });

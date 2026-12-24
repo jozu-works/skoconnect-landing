@@ -1,5 +1,7 @@
 import type { Metadata } from "next";
 
+import LegalPage from "@/components/LegalPage";
+
 export const metadata: Metadata = {
   title: "Terms of Service · SkoConnect",
   description: "These terms govern your use of SkoConnect. Please read them carefully before using our platform.",
@@ -7,14 +9,11 @@ export const metadata: Metadata = {
 
 export default function TermsPage() {
   return (
-    <main className="legal-page">
-      <header className="legal-header">
-        <span className="legal-badge">Legal</span>
-        <h1>Terms of Service</h1>
-        <p className="legal-subtitle">These terms govern your use of SkoConnect. Please read them carefully before using our platform.</p>
-        <p className="legal-updated">Last updated: September 2026</p>
-      </header>
-      <article className="legal-body">
+    <LegalPage
+      title="Terms of Service"
+      subtitle="These terms govern your use of SkoConnect. Please read them carefully before using our platform."
+      updated="Last updated: September 2026"
+    >
 <div className="legal-summary-grid">
         <div className="legal-summary-card">
           <p>Use Scope</p>
@@ -281,8 +280,6 @@ export default function TermsPage() {
           SkoConnect · Kingston, Jamaica
         </p>
       </div>
-      </article>
-      <footer className="legal-footer"><a href="/">← Back to skoconnect.com</a></footer>
-    </main>
+    </LegalPage>
   );
 }

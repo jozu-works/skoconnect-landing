@@ -4,15 +4,15 @@ import { useState } from 'react';
 
 interface DeletionFormProps {
   /** Type of deletion — used in the request payload and UI text */
-  type: 'account' | 'data';
+  readonly type: 'account' | 'data';
   /** Heading shown above the form */
-  heading: string;
+  readonly heading: string;
   /** Short description beneath the heading */
-  description: string;
+  readonly description: string;
   /** Text for the confirmation checkbox */
-  confirmLabel: string;
+  readonly confirmLabel: string;
   /** Success timeline text */
-  successTimeline: string;
+  readonly successTimeline: string;
 }
 
 // Cloud Function URL for deletion requests (Google Play compliance).

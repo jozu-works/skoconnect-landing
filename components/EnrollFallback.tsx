@@ -14,7 +14,6 @@ const ANDROID_PACKAGE = 'com.skoconnect.skoconnect';
  */
 export function buildAndroidIntentUrl(query: string): string {
   const qs = query && !query.startsWith('?') ? `?${query}` : query;
-  const target = `https://skoconnect.com/enroll${qs}`;
   const fallback = encodeURIComponent(PLAY_STORE_URL);
   return `intent://skoconnect.com/enroll${qs}#Intent;scheme=https;package=${ANDROID_PACKAGE};S.browser_fallback_url=${fallback};end`;
 }
@@ -43,12 +42,12 @@ export default function EnrollFallback() {
   const [showFallback, setShowFallback] = useState(false);
 
   useEffect(() => {
-    const qs = window.location.search;
+    const qs = globalThis.location.search;
     setQuery(qs);
     const code = new URLSearchParams(qs).get('school');
     if (code) setSchoolCode(code);
 
-    const ua = window.navigator.userAgent;
+    const ua = globalThis.navigator.userAgent;
     const detected = detectDevice(ua);
     setDevice(detected);
 
@@ -89,9 +88,9 @@ export default function EnrollFallback() {
       {/* ── Card ── */}
       <div className="flex-1 flex items-center justify-center px-6 py-16">
         <div className="w-full max-w-lg bg-white border border-surface-200 rounded-card shadow-card p-8 md:p-10 text-center">
-          {device === 'android' ? (
+          {device === 'android' && (
             <>
-              <div
+              <div /* NOSONAR: an <output> element is inline by default and would change the spinner's block layout (S6819) */
                 className="mx-auto mb-6 h-12 w-12 rounded-full border-[3px] border-brand-100 border-t-brand-600 animate-spin"
                 role="status"
                 aria-label="Opening the SkoConnect app"
@@ -136,7 +135,8 @@ export default function EnrollFallback() {
                 </p>
               )}
             </>
-          ) : device === 'ios' ? (
+          )}
+          {device === 'ios' && (
             <>
               <h1 className="font-display text-display-sm text-ink-800 mb-3">
                 SkoConnect is currently available on Android
@@ -164,7 +164,8 @@ export default function EnrollFallback() {
                 </a>
               </div>
             </>
-          ) : (
+          )}
+          {device === 'desktop' && (
             <>
               <svg
                 className="mx-auto mb-6"

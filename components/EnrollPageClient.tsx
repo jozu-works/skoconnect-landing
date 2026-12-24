@@ -16,7 +16,7 @@ export default function EnrollPageClient() {
   const [isAppHandoff, setIsAppHandoff] = useState(false);
 
   useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
+    const params = new URLSearchParams(globalThis.location.search);
     // QR / enrolment-code handoff: ?school=CODE (also honour explicit ?app=1)
     if (params.has('school') || params.has('app')) setIsAppHandoff(true);
   }, []);

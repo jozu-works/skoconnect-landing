@@ -1,5 +1,7 @@
 import type { Metadata } from "next";
 
+import LegalPage from "@/components/LegalPage";
+
 export const metadata: Metadata = {
   title: "Privacy Policy · SkoConnect",
   description: "We handle data about children and families. We take that responsibility seriously. This policy explains exactly what we collect, why, and how we protect it.",
@@ -7,14 +9,11 @@ export const metadata: Metadata = {
 
 export default function PrivacyPage() {
   return (
-    <main className="legal-page">
-      <header className="legal-header">
-        <span className="legal-badge">Legal</span>
-        <h1>Privacy Policy</h1>
-        <p className="legal-subtitle">We handle data about children and families. We take that responsibility seriously. This policy explains exactly what we collect, why, and how we protect it.</p>
-        <p className="legal-updated">Last updated: November 2026 · v1.2</p>
-      </header>
-      <article className="legal-body">
+    <LegalPage
+      title="Privacy Policy"
+      subtitle="We handle data about children and families. We take that responsibility seriously. This policy explains exactly what we collect, why, and how we protect it."
+      updated="Last updated: November 2026 · v1.2"
+    >
 <div className="legal-summary-grid">
         <div className="legal-summary-card">
           <p>Processor Model</p>
@@ -551,8 +550,6 @@ export default function PrivacyPage() {
         If you have a concern about how we handle your personal data, you have
         the right to lodge a complaint with the OIC.
       </p>
-      </article>
-      <footer className="legal-footer"><a href="/">← Back to skoconnect.com</a></footer>
-    </main>
+    </LegalPage>
   );
 }

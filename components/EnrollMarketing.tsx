@@ -55,7 +55,7 @@ const faqs = [
   { q: 'Do we need an IT department?', a: 'No. Setup and configuration are handled with our team directly.' },
 ];
 
-function Eyebrow({ children }: { children: React.ReactNode }) {
+function Eyebrow({ children }: { readonly children: React.ReactNode }) {
   return (
     <div style={{ display: 'inline-block', padding: '6px 16px', borderRadius: 100, background: 'rgba(0,85,191,0.08)', border: `1px solid ${BLUE}33`, color: NAVY, fontSize: 13, fontWeight: 600, marginBottom: 16, letterSpacing: '0.02em' }}>
       {children}
