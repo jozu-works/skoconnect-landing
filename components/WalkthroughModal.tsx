@@ -9,6 +9,7 @@
  */
 
 import { useEffect, useRef, useState } from 'react';
+import { MODAL_PANEL_STYLE, MODAL_CLOSE_STYLE, FORM_ERROR_STYLE, submitButtonStyle } from "@/components/requestModalStyles";
 
 const FUNCTIONS_URL =
   'https://us-central1-school-connect-enterprise.cloudfunctions.net/requestAccess';
@@ -140,9 +141,9 @@ export default function WalkthroughModal({ onClose }: { readonly onClose: () => 
         role="dialog"
         aria-modal="true"
         aria-labelledby="wk-title"
-        style={{ background: 'linear-gradient(135deg, #042F2E 0%, #0a4a44 100%)', borderRadius: 20, padding: '32px 24px', maxWidth: 480, width: '100%', maxHeight: '90vh', overflowY: 'auto', border: '1px solid rgba(255,255,255,0.1)', boxShadow: '0 32px 80px rgba(0,0,0,0.5)', position: 'relative' }}
+        style={MODAL_PANEL_STYLE}
       >
-        <button aria-label="Close dialog" onClick={onClose} style={{ position: 'absolute', top: 16, right: 16, background: 'none', border: 'none', color: 'rgba(255,255,255,0.4)', cursor: 'pointer', fontSize: 22, lineHeight: 1 }}>×</button>
+        <button aria-label="Close dialog" onClick={onClose} style={MODAL_CLOSE_STYLE}>×</button>
 
         {status === 'success' ? (
           <div style={{ textAlign: 'center', padding: '24px 0' }}>
@@ -187,9 +188,9 @@ export default function WalkthroughModal({ onClose }: { readonly onClose: () => 
                 <textarea id="wk-message" rows={3} style={{ ...inputStyle, resize: 'vertical' }} placeholder="Intake size, timeline, anything we should know." value={form.message} onChange={e => setForm(f => ({ ...f, message: e.target.value }))} />
               </div>
               {status === 'error' && (
-                <p style={{ color: '#FCA5A5', fontSize: 13, padding: '10px 14px', background: 'rgba(220,38,38,0.15)', borderRadius: 8, border: '1px solid rgba(220,38,38,0.3)' }}>{errorMsg}</p>
+                <p style={FORM_ERROR_STYLE}>{errorMsg}</p>
               )}
-              <button type="submit" disabled={status === 'submitting'} style={{ background: status === 'submitting' ? 'rgba(13,148,136,0.5)' : '#0D9488', color: '#fff', border: 'none', borderRadius: 10, padding: '13px 0', fontSize: 15, fontWeight: 700, cursor: status === 'submitting' ? 'not-allowed' : 'pointer', marginTop: 4 }}>
+              <button type="submit" disabled={status === 'submitting'} style={submitButtonStyle(status === 'submitting')}>
                 {status === 'submitting' ? 'Submitting…' : 'Request Walkthrough →'}
               </button>
               <p style={{ fontSize: 12, color: 'rgba(255,255,255,0.3)', textAlign: 'center' }}>No credit card required. The pilot program is free.</p>
