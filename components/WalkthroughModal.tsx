@@ -30,7 +30,7 @@ const ROLES = [
   'Other',
 ];
 
-export default function WalkthroughModal({ onClose }: { onClose: () => void }) {
+export default function WalkthroughModal({ onClose }: { readonly onClose: () => void }) {
   const [form, setForm] = useState<WalkthroughForm>({
     name: '', school: '', role: ROLES[0], email: '', phone: '', message: '',
   });
@@ -65,12 +65,12 @@ export default function WalkthroughModal({ onClose }: { onClose: () => void }) {
       const focusables = focusableInPanel();
       if (focusables.length === 0) return;
       const first = focusables[0];
-      const last = focusables[focusables.length - 1];
+      const last = focusables.at(-1);
       const active = document.activeElement;
       if (e.shiftKey) {
         if (active === first || !panelRef.current?.contains(active as Node)) {
           e.preventDefault();
-          last.focus();
+          last?.focus();
         }
       } else if (active === last || !panelRef.current?.contains(active as Node)) {
         e.preventDefault();
@@ -78,9 +78,9 @@ export default function WalkthroughModal({ onClose }: { onClose: () => void }) {
       }
     };
 
-    window.addEventListener('keydown', onKey);
+    globalThis.addEventListener('keydown', onKey);
     return () => {
-      window.removeEventListener('keydown', onKey);
+      globalThis.removeEventListener('keydown', onKey);
       previouslyFocused?.focus();
     };
   }, []);
@@ -109,14 +109,14 @@ export default function WalkthroughModal({ onClose }: { onClose: () => void }) {
       setStatus('success');
     } catch (err) {
       setStatus('error');
-      setErrorMsg(
-        err instanceof TypeError
-          ? 'Network error. Please check your connection and try again.'
-          : err instanceof Error
-            ? err.message
-            : 'Something went wrong. Please try again.',
-      );
+      setErrorMsg(errorMessageFor(err));
     }
+  };
+
+  const errorMessageFor = (err: unknown): string => {
+    if (err instanceof TypeError) return 'Network error. Please check your connection and try again.';
+    if (err instanceof Error) return err.message;
+    return 'Something went wrong. Please try again.';
   };
 
   const inputStyle: React.CSSProperties = {
@@ -130,12 +130,12 @@ export default function WalkthroughModal({ onClose }: { onClose: () => void }) {
   };
 
   return (
-    <div
+    <div /* NOSONAR: purely decorative backdrop, not an image — an <img alt> does not apply (S6819) */
       role="presentation"
       onClick={e => { if (e.target === e.currentTarget) onClose(); }}
       style={{ position: 'fixed', inset: 0, background: 'rgba(4,47,46,0.85)', backdropFilter: 'blur(8px)', zIndex: 9999, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}
     >
-      <div
+      <div /* NOSONAR: a native <dialog> element would change layout (browser default styles, display:none unless open) (S6819) */
         ref={panelRef}
         role="dialog"
         aria-modal="true"

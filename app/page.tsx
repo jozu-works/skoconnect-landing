@@ -166,7 +166,7 @@ const steps = [
 
 const FUNCTIONS_URL = 'https://us-central1-school-connect-enterprise.cloudfunctions.net/requestAccess';
 
-function RequestAccessModal({ onClose, variant = 'pilot' }: { onClose: () => void; variant?: 'pilot' | 'demo' }) {
+function RequestAccessModal({ onClose, variant = 'pilot' }: { readonly onClose: () => void; readonly variant?: 'pilot' | 'demo' }) {
   const [form, setForm] = useState({ school_name: '', contact_name: '', contact_email: '', phone: '', message: '' });
   const [status, setStatus] = useState<'idle' | 'submitting' | 'success' | 'error'>('idle');
   const [errorMsg, setErrorMsg] = useState('');
@@ -204,17 +204,17 @@ function RequestAccessModal({ onClose, variant = 'pilot' }: { onClose: () => voi
   // Modal a11y: Escape closes; backdrop click also closes (presentation role keeps semantics clear)
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    globalThis.addEventListener('keydown', onKey);
+    return () => globalThis.removeEventListener('keydown', onKey);
   }, [onClose]);
 
   return (
-    <div
+    <div /* NOSONAR: decorative backdrop, not an image — an <img alt> does not apply (S6819) */
       role="presentation"
       onClick={onClose}
       style={{ position: 'fixed', inset: 0, background: 'rgba(4,47,46,0.85)', backdropFilter: 'blur(8px)', zIndex: 9999, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}
     >
-      <div
+      <div /* NOSONAR: modal panel container, not an image — an <img alt> does not apply (S6819) */
         role="presentation"
         onClick={e => e.stopPropagation()}
         style={{ background: 'linear-gradient(135deg, #042F2E 0%, #0a4a44 100%)', borderRadius: 20, padding: '32px 24px', maxWidth: 480, width: '100%', maxHeight: '90vh', overflowY: 'auto', border: '1px solid rgba(255,255,255,0.1)', boxShadow: '0 32px 80px rgba(0,0,0,0.5)', position: 'relative' }}
@@ -276,6 +276,9 @@ function RequestAccessModal({ onClose, variant = 'pilot' }: { onClose: () => voi
   );
 }
 
+const STEP_ICON_BG = ['#042F2E', '#0F766E', '#14B8A6'];
+const stepIconBg = (i: number): string => STEP_ICON_BG[i] ?? '#14B8A6';
+
 export default function LandingPage() {
   const [scrolled, setScrolled] = useState(false);
   const [activePersona, setActivePersona] = useState(0);
@@ -293,9 +296,9 @@ export default function LandingPage() {
   // The param is stripped after opening (history.replaceState) so a reload or
   // shared URL doesn't force the modal open again on every load.
   useEffect(() => {
-    if (new URLSearchParams(window.location.search).has('pilot')) {
+    if (new URLSearchParams(globalThis.location.search).has('pilot')) {
       setShowModal('pilot');
-      window.history.replaceState({}, '', window.location.pathname);
+      globalThis.history.replaceState({}, '', globalThis.location.pathname);
     }
   }, []);
 
@@ -956,8 +959,8 @@ export default function LandingPage() {
                 <div style={{ padding: '44px 40px', background: `${personas[activePersona].bg}` }}>
                   <h4 style={{ fontSize: 11, fontWeight: 700, color: '#A8A29E', textTransform: 'uppercase', letterSpacing: '0.1em', marginBottom: 24 }}>Key Benefits</h4>
                   <ul style={{ listStyle: 'none', display: 'flex', flexDirection: 'column', gap: 16 }}>
-                    {personas[activePersona].benefits.map((b, i) => (
-                      <li key={i} style={{ display: 'flex', gap: 12, alignItems: 'flex-start' }}>
+                    {personas[activePersona].benefits.map((b) => (
+                      <li key={b} style={{ display: 'flex', gap: 12, alignItems: 'flex-start' }}>
                         <div style={{ width: 20, height: 20, borderRadius: '50%', background: personas[activePersona].accent, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0, marginTop: 1 }}>
                           <svg width="10" height="10" viewBox="0 0 10 10" fill="none">
                             <path d="M2 5l2.5 2.5L8 3" stroke="white" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"/>
@@ -999,7 +1002,7 @@ export default function LandingPage() {
                 <div key={step.num} style={{ position: 'relative', zIndex: 1 }}>
                   <div className="step-wm">{step.num}</div>
                   <div style={{ position: 'relative', paddingTop: 16 }}>
-                    <div style={{ width: 48, height: 48, borderRadius: 14, background: i === 0 ? '#042F2E' : i === 1 ? '#0F766E' : '#14B8A6', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 22, marginBottom: 24, boxShadow: '0 4px 16px rgba(20,184,166,0.25)' }}>
+                    <div style={{ width: 48, height: 48, borderRadius: 14, background: stepIconBg(i), display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 22, marginBottom: 24, boxShadow: '0 4px 16px rgba(20,184,166,0.25)' }}>
                       {step.icon}
                     </div>
                     <h3 style={{ fontWeight: 700, fontSize: 20, color: '#1C1917', marginBottom: 12 }}>{step.title}</h3>
