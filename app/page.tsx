@@ -2,7 +2,10 @@
 /* eslint-disable @next/next/no-img-element, react/no-unescaped-entities */
 
 import { useState, useEffect } from 'react';
-import { MODAL_PANEL_STYLE, MODAL_CLOSE_STYLE, FORM_ERROR_STYLE, submitButtonStyle } from "@/components/requestModalStyles";
+import { MODAL_PANEL_STYLE, MODAL_CLOSE_STYLE, submitButtonStyle } from "@/components/requestModalStyles";
+import Field from "@/components/form/Field";
+import TextAreaField from "@/components/form/TextAreaField";
+import StatusError from "@/components/form/StatusError";
 
 // ─── Data ─────────────────────────────────────────────────────────────────────
 
@@ -195,13 +198,6 @@ function RequestAccessModal({ onClose, variant = 'pilot' }: { readonly onClose: 
     }
   };
 
-  const inputStyle: React.CSSProperties = {
-    width: '100%', padding: '10px 14px', borderRadius: 8,
-    border: '1px solid rgba(255,255,255,0.15)', background: 'rgba(255,255,255,0.06)',
-    color: '#fff', fontSize: 16, outline: 'none', fontFamily: 'inherit',
-  };
-  const labelStyle: React.CSSProperties = { display: 'block', fontSize: 12, fontWeight: 600, color: 'rgba(255,255,255,0.55)', marginBottom: 6, textTransform: 'uppercase', letterSpacing: '0.06em' };
-
   // Modal a11y: Escape closes; backdrop click also closes (presentation role keeps semantics clear)
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
@@ -242,29 +238,12 @@ function RequestAccessModal({ onClose, variant = 'pilot' }: { readonly onClose: 
               <p style={{ color: 'rgba(255,255,255,0.5)', fontSize: 14, marginBottom: 28 }}>Free during the pilot program — SkoConnect is live in production today. We'll be in touch within 24 hours.</p>
             )}
             <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-              <div>
-                <label htmlFor="sc-school-name" style={labelStyle}>School Name *</label>
-                <input id="sc-school-name" required autoComplete="organization" enterKeyHint="next" style={inputStyle} placeholder="St. Mary's Primary School" value={form.school_name} onChange={e => setForm(f => ({ ...f, school_name: e.target.value }))} />
-              </div>
-              <div>
-                <label htmlFor="sc-contact-name" style={labelStyle}>Your Name *</label>
-                <input id="sc-contact-name" required autoComplete="name" enterKeyHint="next" style={inputStyle} placeholder="Principal Jane Smith" value={form.contact_name} onChange={e => setForm(f => ({ ...f, contact_name: e.target.value }))} />
-              </div>
-              <div>
-                <label htmlFor="sc-contact-email" style={labelStyle}>Work Email *</label>
-                <input id="sc-contact-email" required type="email" autoComplete="email" inputMode="email" enterKeyHint="next" style={inputStyle} placeholder="principal@school.edu" value={form.contact_email} onChange={e => setForm(f => ({ ...f, contact_email: e.target.value }))} />
-              </div>
-              <div>
-                <label htmlFor="sc-phone" style={labelStyle}>Phone (optional)</label>
-                <input id="sc-phone" type="tel" autoComplete="tel" inputMode="tel" enterKeyHint="done" style={inputStyle} placeholder="+1 (555) 000-0000" value={form.phone} onChange={e => setForm(f => ({ ...f, phone: e.target.value }))} />
-              </div>
-              <div>
-                <label htmlFor="sc-message" style={labelStyle}>How did you hear about us? (optional)</label>
-                <textarea id="sc-message" rows={2} style={{ ...inputStyle, resize: 'vertical' }} placeholder="Word of mouth, social media, etc." value={form.message} onChange={e => setForm(f => ({ ...f, message: e.target.value }))} />
-              </div>
-              {status === 'error' && (
-                <p style={FORM_ERROR_STYLE}>{errorMsg}</p>
-              )}
+              <Field id="sc-school-name" label="School Name *" required autoComplete="organization" enterKeyHint="next" placeholder="St. Mary's Primary School" value={form.school_name} onChange={e => setForm(f => ({ ...f, school_name: e.target.value }))} />
+              <Field id="sc-contact-name" label="Your Name *" required autoComplete="name" enterKeyHint="next" placeholder="Principal Jane Smith" value={form.contact_name} onChange={e => setForm(f => ({ ...f, contact_name: e.target.value }))} />
+              <Field id="sc-contact-email" label="Work Email *" required type="email" autoComplete="email" inputMode="email" enterKeyHint="next" placeholder="principal@school.edu" value={form.contact_email} onChange={e => setForm(f => ({ ...f, contact_email: e.target.value }))} />
+              <Field id="sc-phone" label="Phone (optional)" type="tel" autoComplete="tel" inputMode="tel" enterKeyHint="done" placeholder="+1 (555) 000-0000" value={form.phone} onChange={e => setForm(f => ({ ...f, phone: e.target.value }))} />
+              <TextAreaField id="sc-message" label="How did you hear about us? (optional)" rows={2} placeholder="Word of mouth, social media, etc." value={form.message} onChange={e => setForm(f => ({ ...f, message: e.target.value }))} />
+              <StatusError status={status} errorMsg={errorMsg} />
               <button type="submit" disabled={status === 'submitting'} style={submitButtonStyle(status === 'submitting')}>
                 {status === 'submitting' ? 'Submitting…' : 'Start Your Free Pilot →'}
               </button>

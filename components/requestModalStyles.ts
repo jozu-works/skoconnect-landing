@@ -51,3 +51,16 @@ export const submitButtonStyle = (submitting: boolean): CSSProperties => ({
   cursor: submitting ? 'not-allowed' : 'pointer',
   marginTop: 4,
 });
+
+/** Shared input style for request-form fields (issue #74 form primitives) */
+export const FORM_FIELD_STYLE: CSSProperties = {
+  width: '100%', padding: '10px 14px', borderRadius: 8,
+  border: '1px solid rgba(255,255,255,0.15)', background: 'rgba(255,255,255,0.06)',
+  color: '#fff', fontSize: 16, outline: 'none', fontFamily: 'inherit',
+};
+
+/** Shared label style for request-form fields (issue #74 form primitives) */
+export const FORM_LABEL_STYLE: CSSProperties = {
+  display: 'block', fontSize: 12, fontWeight: 600, color: 'rgba(255,255,255,0.55)',
+  marginBottom: 6, textTransform: 'uppercase', letterSpacing: '0.06em',
+};

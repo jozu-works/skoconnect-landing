@@ -9,7 +9,10 @@
  */
 
 import { useEffect, useRef, useState } from 'react';
-import { MODAL_PANEL_STYLE, MODAL_CLOSE_STYLE, FORM_ERROR_STYLE, submitButtonStyle } from "@/components/requestModalStyles";
+import { MODAL_PANEL_STYLE, MODAL_CLOSE_STYLE, submitButtonStyle } from "@/components/requestModalStyles";
+import Field from "@/components/form/Field";
+import TextAreaField from "@/components/form/TextAreaField";
+import StatusError from "@/components/form/StatusError";
 
 const FUNCTIONS_URL =
   'https://us-central1-school-connect-enterprise.cloudfunctions.net/requestAccess';
@@ -161,35 +164,18 @@ export default function WalkthroughModal({ onClose }: { readonly onClose: () => 
               A founder-led walkthrough of SkoEnroll on your school&apos;s forms. We&apos;ll reply within one business day.
             </p>
             <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-              <div>
-                <label style={labelStyle} htmlFor="wk-name">Your Name *</label>
-                <input id="wk-name" required autoComplete="name" enterKeyHint="next" style={inputStyle} placeholder="Principal Jane Smith" value={form.name} onChange={e => setForm(f => ({ ...f, name: e.target.value }))} />
-              </div>
-              <div>
-                <label style={labelStyle} htmlFor="wk-school">School Name *</label>
-                <input id="wk-school" required autoComplete="organization" enterKeyHint="next" style={inputStyle} placeholder="St. Mary's Primary School" value={form.school} onChange={e => setForm(f => ({ ...f, school: e.target.value }))} />
-              </div>
+              <Field id="wk-name" label="Your Name *" required autoComplete="name" enterKeyHint="next" placeholder="Principal Jane Smith" value={form.name} onChange={e => setForm(f => ({ ...f, name: e.target.value }))} />
+              <Field id="wk-school" label="School Name *" required autoComplete="organization" enterKeyHint="next" placeholder="St. Mary's Primary School" value={form.school} onChange={e => setForm(f => ({ ...f, school: e.target.value }))} />
               <div>
                 <label style={labelStyle} htmlFor="wk-role">Your Role *</label>
                 <select id="wk-role" required style={{ ...inputStyle, appearance: 'auto' }} value={form.role} onChange={e => setForm(f => ({ ...f, role: e.target.value }))}>
                   {ROLES.map(r => <option key={r} value={r} style={{ color: '#1C1917' }}>{r}</option>)}
                 </select>
               </div>
-              <div>
-                <label style={labelStyle} htmlFor="wk-email">Work Email *</label>
-                <input id="wk-email" required type="email" autoComplete="email" inputMode="email" enterKeyHint="next" style={inputStyle} placeholder="principal@school.edu" value={form.email} onChange={e => setForm(f => ({ ...f, email: e.target.value }))} />
-              </div>
-              <div>
-                <label style={labelStyle} htmlFor="wk-phone">Phone (optional)</label>
-                <input id="wk-phone" type="tel" autoComplete="tel" inputMode="tel" enterKeyHint="done" style={inputStyle} placeholder="+1 (876) 000-0000" value={form.phone} onChange={e => setForm(f => ({ ...f, phone: e.target.value }))} />
-              </div>
-              <div>
-                <label style={labelStyle} htmlFor="wk-message">Message (optional)</label>
-                <textarea id="wk-message" rows={3} style={{ ...inputStyle, resize: 'vertical' }} placeholder="Intake size, timeline, anything we should know." value={form.message} onChange={e => setForm(f => ({ ...f, message: e.target.value }))} />
-              </div>
-              {status === 'error' && (
-                <p style={FORM_ERROR_STYLE}>{errorMsg}</p>
-              )}
+              <Field id="wk-email" label="Work Email *" required type="email" autoComplete="email" inputMode="email" enterKeyHint="next" placeholder="principal@school.edu" value={form.email} onChange={e => setForm(f => ({ ...f, email: e.target.value }))} />
+              <Field id="wk-phone" label="Phone (optional)" type="tel" autoComplete="tel" inputMode="tel" enterKeyHint="done" placeholder="+1 (876) 000-0000" value={form.phone} onChange={e => setForm(f => ({ ...f, phone: e.target.value }))} />
+              <TextAreaField id="wk-message" label="Message (optional)" rows={3} placeholder="Intake size, timeline, anything we should know." value={form.message} onChange={e => setForm(f => ({ ...f, message: e.target.value }))} />
+              <StatusError status={status} errorMsg={errorMsg} />
               <button type="submit" disabled={status === 'submitting'} style={submitButtonStyle(status === 'submitting')}>
                 {status === 'submitting' ? 'Submitting…' : 'Request Walkthrough →'}
               </button>
