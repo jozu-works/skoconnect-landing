@@ -180,6 +180,7 @@
 
 @import "tailwindcss";
 @config "../tailwind.config.js";
+@source "./app";
 
 /* ===== Base Reset ===== */
 *, *::before, *::after {
