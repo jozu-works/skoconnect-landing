@@ -53,4 +53,10 @@ describe('generated stylesheet (tailwind v4 migration)', () => {
     expect(cfg).toContain("'@tailwindcss/postcss'");
     expect(cfg).not.toMatch(/^\s*tailwindcss:/m);
   });
+
+  it('globals.css @source points at the stylesheet dir (not app/app)', () => {
+    // @source is resolved relative to app/globals.css itself
+    const css = readFileSync(join(root, 'app/globals.css'), 'utf8');
+    expect(css).toMatch(/@source\s+"\.\/"/);
+  });
 });
