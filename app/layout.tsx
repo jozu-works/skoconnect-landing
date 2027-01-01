@@ -4,8 +4,8 @@ import StructuredData from '@/components/StructuredData';
 import GoogleAnalytics from '@/components/GoogleAnalytics';
 
 export const metadata: Metadata = {
-  title: 'SkoConnect | AI-Powered School Communication Software Jamaica',
-  description: 'Transform how Jamaican schools communicate with parents. Real-time announcements, emergency alerts, digital forms, AI-powered document processing & mobile apps. Free Pilot Program available for schools.',
+  title: 'School Communication for Jamaican Schools | SkoConnect',
+  description: 'Send official notices in 30 seconds with read visibility, plus two-way teacher messaging, digital forms and emergency broadcasts. Start a free pilot — no credit card.',
   keywords: 'school communication, parent engagement, emergency alerts, digital forms, school management system, Jamaica, Caribbean, AI document processing, Gemini',
   authors: [{ name: 'SkoConnect' }],
   creator: 'SkoConnect',
@@ -31,15 +31,15 @@ export const metadata: Metadata = {
     type: 'website',
     locale: 'en_US',
     url: 'https://skoconnect.com',
-    title: 'SkoConnect | AI-Powered School Communication Software Jamaica',
-    description: 'Transform how Jamaican schools communicate with parents. Real-time announcements, emergency alerts, digital forms, AI-powered document processing & mobile apps.',
+    title: 'School Communication for Jamaican Schools | SkoConnect',
+    description: 'Official notices in 30 seconds with read visibility, two-way teacher messaging, digital forms and emergency broadcasts — built for Jamaican schools.',
     siteName: 'SkoConnect',
     images: [{ url: '/og-image.png', width: 1200, height: 630, alt: 'SkoConnect — accountable school communication' }],
   },
   twitter: {
     card: 'summary_large_image',
-    title: 'SkoConnect | AI-Powered School Communication Software Jamaica',
-    description: 'Transform how Jamaican schools communicate with parents. Real-time announcements, emergency alerts, digital forms, AI-powered document processing & mobile apps.',
+    title: 'School Communication for Jamaican Schools | SkoConnect',
+    description: 'Official notices in 30 seconds with read visibility, two-way teacher messaging, digital forms and emergency broadcasts — built for Jamaican schools.',
     images: ['/og-image.png'],
   },
   robots: {

@@ -1094,7 +1094,7 @@ export default function LandingPage() {
             </div>
 
             <div style={{ borderTop: '1px solid #1C1917', paddingTop: 24, display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 12 }}>
-              <p style={{ color: '#A8A29E', fontSize: 13 }}>© 2026 SkoConnect. All rights reserved.</p>
+              <p style={{ color: '#A8A29E', fontSize: 13 }}>© {new Date().getFullYear()} SkoConnect. All rights reserved.</p>
               <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', rowGap: 4 }}>
                 <span style={{ color: '#A8A29E', fontSize: 12 }}>Hosted on Google Cloud Firebase infrastructure</span>
                 <span style={{ color: '#A8A29E' }}>·</span>
