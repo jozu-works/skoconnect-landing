@@ -146,3 +146,105 @@ describe('WalkthroughModal — a11y (focus trap, dialog semantics)', () => {
     await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
   });
 });
+
+describe('WalkthroughModal — edge cases (coverage)', () => {
+  beforeEach(() => {
+    global.fetch = jest.fn() as unknown as typeof fetch;
+  });
+
+  it('does not close when clicking inside the dialog panel (backdrop guard)', () => {
+    const onClose = jest.fn();
+    render(<WalkthroughModal onClose={onClose} />);
+    const dialog = screen.getByRole('dialog');
+    fireEvent.click(dialog);
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it('closes when clicking the backdrop itself', async () => {
+    const onClose = jest.fn();
+    const { container } = render(<WalkthroughModal onClose={onClose} />);
+    const backdrop = container.firstElementChild as HTMLElement;
+    fireEvent.click(backdrop);
+    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+  });
+
+  it('shows generic error when a non-Error is thrown', async () => {
+    (global.fetch as jest.Mock).mockRejectedValueOnce('boom');
+    render(<WalkthroughModal onClose={jest.fn()} />);
+    const form = getForm();
+    fireEvent.change(within(form).getByLabelText(/your name/i), { target: { value: 'Jane Smith' } });
+    fireEvent.change(within(form).getByLabelText(/school name/i), { target: { value: 'St. Mary Primary' } });
+    fireEvent.change(within(form).getByLabelText(/your role/i), { target: { value: 'Principal / Head of School' } });
+    fireEvent.change(within(form).getByLabelText(/work email/i), { target: { value: 'jane@stmary.edu.jm' } });
+    fireEvent.click(within(form).getByRole('button', { name: /request walkthrough/i }));
+
+    expect(await screen.findByText('Something went wrong. Please try again.')).toBeInTheDocument();
+  });
+
+  it('handles Tab when focus is outside the panel by moving focus to first control', () => {
+    render(<WalkthroughModal onClose={jest.fn()} />);
+    const dialog = screen.getByRole('dialog');
+    const focusables = Array.from(
+      dialog.querySelectorAll<HTMLElement>('a[href], button, input, select, textarea')
+    );
+    const first = focusables[0];
+
+    // Move focus outside panel
+    (document.activeElement as HTMLElement)?.blur?.();
+    document.body.focus();
+    fireEvent.keyDown(window, { key: 'Tab', shiftKey: false });
+    // should wrap to first
+    expect(document.activeElement).toBe(first);
+  });
+
+  it('handles Shift+Tab when focus is outside the panel by moving focus to last control', () => {
+    render(<WalkthroughModal onClose={jest.fn()} />);
+    const dialog = screen.getByRole('dialog');
+    const focusables = Array.from(
+      dialog.querySelectorAll<HTMLElement>('a[href], button, input, select, textarea')
+    );
+    const last = focusables[focusables.length - 1];
+
+    (document.activeElement as HTMLElement)?.blur?.();
+    document.body.focus();
+    fireEvent.keyDown(window, { key: 'Tab', shiftKey: true });
+    expect(document.activeElement).toBe(last);
+  });
+});
+
+describe('WalkthroughModal — error mapping', () => {
+  beforeEach(() => {
+    global.fetch = jest.fn() as unknown as typeof fetch;
+  });
+
+  it('shows thrown Error message (non-TypeError) from failed request path', async () => {
+    (global.fetch as jest.Mock).mockResolvedValueOnce({
+      ok: false,
+      status: 500,
+      json: async () => ({}),
+    });
+    render(<WalkthroughModal onClose={jest.fn()} />);
+    const form = getForm();
+    fireEvent.change(within(form).getByLabelText(/your name/i), { target: { value: 'Jane Smith' } });
+    fireEvent.change(within(form).getByLabelText(/school name/i), { target: { value: 'St. Mary Primary' } });
+    fireEvent.change(within(form).getByLabelText(/your role/i), { target: { value: 'Principal / Head of School' } });
+    fireEvent.change(within(form).getByLabelText(/work email/i), { target: { value: 'jane@stmary.edu.jm' } });
+    fireEvent.click(within(form).getByRole('button', { name: /request walkthrough/i }));
+
+    expect(await screen.findByText('Request failed (500)')).toBeInTheDocument();
+  });
+});
+
+describe('WalkthroughModal — keyboard branches', () => {
+  beforeEach(() => {
+    global.fetch = jest.fn() as unknown as typeof fetch;
+  });
+
+  it('ignores non-Tab non-Escape keys', () => {
+    const onClose = jest.fn();
+    render(<WalkthroughModal onClose={onClose} />);
+    fireEvent.keyDown(window, { key: 'Enter' });
+    expect(onClose).not.toHaveBeenCalled();
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+  });
+});
